@@ -24,7 +24,7 @@ func TestHealthz(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
-			NewHandler().ServeHTTP(rec, httptest.NewRequest(tt.method, tt.path, nil))
+			NewHandler("").ServeHTTP(rec, httptest.NewRequest(tt.method, tt.path, nil))
 			if rec.Code != tt.want {
 				t.Errorf("status = %d, want %d", rec.Code, tt.want)
 			}
@@ -39,7 +39,7 @@ func TestRunServesUntilCancelled(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- Run(ctx, listener, NewHandler()) }()
+	go func() { done <- Run(ctx, listener, NewHandler("")) }()
 
 	resp, err := http.Get("http://" + listener.Addr().String() + "/healthz")
 	if err != nil {

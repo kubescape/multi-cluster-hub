@@ -3,10 +3,13 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"slices"
+	"strings"
 
 	"github.com/kubescape/go-logger"
 	"github.com/kubescape/go-logger/helpers"
@@ -21,8 +24,10 @@ const (
 
 type Config struct {
 	ListenAddress string `json:"listenAddress"`
-	LogLevel      string `json:"logLevel"`
-	LoggerName    string `json:"loggerName"`
+	// ExternalAddress is where member clusters reach the hub. Empty until it is known.
+	ExternalAddress string `json:"externalAddress"`
+	LogLevel        string `json:"logLevel"`
+	LoggerName      string `json:"loggerName"`
 }
 
 func Load(path string) (Config, error) {
@@ -45,6 +50,11 @@ func Load(path string) (Config, error) {
 	if _, _, err := net.SplitHostPort(cfg.ListenAddress); err != nil {
 		return Config{}, fmt.Errorf("listenAddress: %w", err)
 	}
+	if cfg.ExternalAddress != "" {
+		if _, err := ParseExternalAddress(cfg.ExternalAddress); err != nil {
+			return Config{}, fmt.Errorf("externalAddress: %w", err)
+		}
+	}
 	if helpers.ToLevel(cfg.LogLevel) == helpers.UnknownLevel {
 		return Config{}, fmt.Errorf("logLevel: unknown level %q", cfg.LogLevel)
 	}
@@ -52,4 +62,26 @@ func Load(path string) (Config, error) {
 		return Config{}, fmt.Errorf("loggerName: unknown logger %q", cfg.LoggerName)
 	}
 	return cfg, nil
+}
+
+// ParseExternalAddress parses the address member clusters reach the hub at:
+// a host with an optional scheme and port. Without a scheme it means HTTPS.
+func ParseExternalAddress(value string) (*url.URL, error) {
+	if !strings.Contains(value, "://") {
+		value = "https://" + value
+	}
+	u, err := url.Parse(value)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case u.Scheme != "http" && u.Scheme != "https":
+		return nil, fmt.Errorf("scheme %q is not http or https", u.Scheme)
+	case u.Hostname() == "":
+		return nil, errors.New("the host is missing")
+	case u.User != nil, strings.Trim(u.Path, "/") != "", u.RawQuery != "", u.Fragment != "":
+		return nil, errors.New("only a scheme, a host and a port are allowed")
+	}
+	u.Path = ""
+	return u, nil
 }

@@ -1,5 +1,6 @@
 {
   "listenAddress": ":8080",
+  "externalAddress": "http://localhost:8080",
   "logLevel": "info",
   "loggerName": "zap"
 }

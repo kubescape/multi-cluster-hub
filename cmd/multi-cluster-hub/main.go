@@ -48,7 +48,7 @@ func main() {
 		logger.L().Fatal("listen", helpers.Error(err))
 	}
 	logger.L().Info("hub started", helpers.String("address", listener.Addr().String()))
-	if err := server.Run(ctx, listener, server.NewHandler()); err != nil {
+	if err := server.Run(ctx, listener, server.NewHandler(cfg.ExternalAddress)); err != nil {
 		logger.L().Fatal("hub stopped", helpers.Error(err))
 	}
 	logger.L().Info("hub stopped")

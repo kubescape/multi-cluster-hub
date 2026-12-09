@@ -17,10 +17,11 @@ func TestLoad(t *testing.T) {
 		{name: "defaults", content: `{}`, want: defaults},
 		{
 			name:    "overrides",
-			content: `{"listenAddress": "127.0.0.1:9000", "logLevel": "debug", "loggerName": "pretty"}`,
-			want:    Config{ListenAddress: "127.0.0.1:9000", LogLevel: "debug", LoggerName: "pretty"},
+			content: `{"listenAddress": "127.0.0.1:9000", "externalAddress": "hub.example.com", "logLevel": "debug", "loggerName": "pretty"}`,
+			want:    Config{ListenAddress: "127.0.0.1:9000", ExternalAddress: "hub.example.com", LogLevel: "debug", LoggerName: "pretty"},
 		},
 		{name: "missing port", content: `{"listenAddress": "localhost"}`, wantErr: true},
+		{name: "external address with a path", content: `{"externalAddress": "https://hub.example.com/hub"}`, wantErr: true},
 		{name: "unknown level", content: `{"logLevel": "loud"}`, wantErr: true},
 		{name: "unknown logger", content: `{"loggerName": "fancy"}`, wantErr: true},
 		{name: "unknown field", content: `{"listenAdress": ":9000"}`, wantErr: true},
@@ -46,5 +47,35 @@ func TestLoad(t *testing.T) {
 func TestLoadMissingFile(t *testing.T) {
 	if _, err := Load(filepath.Join(t.TempDir(), "config.json")); err == nil {
 		t.Fatal("Load() error = nil, want an error for a missing file")
+	}
+}
+
+func TestParseExternalAddress(t *testing.T) {
+	tests := []struct {
+		value   string
+		want    string
+		wantErr bool
+	}{
+		{value: "hub.example.com", want: "https://hub.example.com"},
+		{value: "hub.example.com:8443", want: "https://hub.example.com:8443"},
+		{value: "https://hub.example.com/", want: "https://hub.example.com"},
+		{value: "http://172.31.75.164:8765", want: "http://172.31.75.164:8765"},
+		{value: "", wantErr: true},
+		{value: "ftp://hub.example.com", wantErr: true},
+		{value: "https://:8443", wantErr: true},
+		{value: "https://hub.example.com/hub", wantErr: true},
+		{value: "https://hub.example.com?x=1", wantErr: true},
+		{value: "https://user@hub.example.com", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.value, func(t *testing.T) {
+			got, err := ParseExternalAddress(tt.value)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("ParseExternalAddress() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if err == nil && got.String() != tt.want {
+				t.Errorf("ParseExternalAddress() = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }

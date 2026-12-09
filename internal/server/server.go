@@ -7,6 +7,8 @@ import (
 	"net"
 	"net/http"
 	"time"
+
+	v3 "github.com/kubescape/backend/pkg/servicediscovery/v3"
 )
 
 const (
@@ -14,11 +16,13 @@ const (
 	shutdownTimeout   = 30 * time.Second
 )
 
-func NewHandler() http.Handler {
+// NewHandler returns the hub's routes. externalAddress may be empty.
+func NewHandler(externalAddress string) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("ok"))
 	})
+	mux.Handle("GET "+v3.ServiceDiscoveryPathV3, serviceDiscovery(externalAddress))
 	return mux
 }
 
