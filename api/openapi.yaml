@@ -1,0 +1,681 @@
+openapi: 3.0.3
+info:
+  title: Kubescape multi-cluster hub API
+  version: 0.1.0
+  description: |
+    Read-only view of the Kubescape data that member clusters sync to the hub.
+
+    Clusters are addressed by name. All timestamps are RFC 3339 in UTC.
+    Member clusters do not use this API: they call `GET /api/v3/servicediscovery`
+    and open the synchronizer websocket.
+servers:
+  - url: /
+security:
+  - hubToken: []
+tags:
+  - name: clusters
+  - name: vulnerabilities
+  - name: compliance
+  - name: workloads
+  - name: raw
+  - name: settings
+  - name: operations
+
+paths:
+  /api/v1/clusters:
+    get:
+      tags: [clusters]
+      operationId: listClusters
+      summary: List member clusters with status, freshness and object counts.
+      responses:
+        "200":
+          description: Clusters ordered by name.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Cluster"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      tags: [clusters]
+      operationId: addCluster
+      summary: Register a member cluster and issue its credentials.
+      description: The access key is returned only by this call.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  $ref: "#/components/schemas/ClusterName"
+      responses:
+        "201":
+          description: The cluster, its credentials and the Helm command that connects it.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AddedCluster"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: The name is taken, or the hub has no external address yet.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/v1/clusters/{cluster}:
+    delete:
+      tags: [clusters]
+      operationId: removeCluster
+      summary: Remove a member cluster.
+      description: Revokes the cluster's credentials and closes its connection.
+      parameters:
+        - $ref: "#/components/parameters/ClusterPath"
+        - name: purge
+          in: query
+          description: Also delete the data the cluster synced.
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "204":
+          description: Removed.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/vulnerabilities:
+    get:
+      tags: [vulnerabilities]
+      operationId: listVulnerabilityTotals
+      summary: Severity totals per cluster.
+      parameters:
+        - $ref: "#/components/parameters/ClusterQuery"
+      responses:
+        "200":
+          description: One entry per cluster that synced vulnerability data.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ClusterVulnerabilities"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/v1/vulnerabilities/workloads:
+    get:
+      tags: [vulnerabilities]
+      operationId: listWorkloadVulnerabilities
+      summary: Vulnerability counts per workload container.
+      parameters:
+        - $ref: "#/components/parameters/ClusterQuery"
+        - $ref: "#/components/parameters/NamespaceQuery"
+        - name: severity
+          in: query
+          description: Keep only rows with at least one vulnerability of this severity.
+          schema:
+            $ref: "#/components/schemas/Severity"
+      responses:
+        "200":
+          description: Latest state only.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/WorkloadVulnerabilities"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/v1/compliance:
+    get:
+      tags: [compliance]
+      operationId: listCompliance
+      summary: Configuration-scan framework scores per cluster.
+      parameters:
+        - $ref: "#/components/parameters/ClusterQuery"
+      responses:
+        "200":
+          description: One entry per cluster that synced configuration-scan data.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ClusterCompliance"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/v1/workloads/{name}:
+    get:
+      tags: [workloads]
+      operationId: getWorkload
+      summary: One workload across all clusters.
+      parameters:
+        - name: name
+          in: path
+          required: true
+          description: Workload name, for example `payments-api`.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/ClusterQuery"
+        - $ref: "#/components/parameters/NamespaceQuery"
+      responses:
+        "200":
+          description: One entry per cluster and namespace that runs the workload. Empty when the filters match none.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/WorkloadInstance"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/raw/{cluster}/{group}/{version}/{resource}:
+    get:
+      tags: [raw]
+      operationId: listObjects
+      summary: List the synced objects of one kind in a cluster.
+      parameters:
+        - $ref: "#/components/parameters/ClusterPath"
+        - $ref: "#/components/parameters/GroupPath"
+        - $ref: "#/components/parameters/VersionPath"
+        - $ref: "#/components/parameters/ResourcePath"
+        - $ref: "#/components/parameters/NamespaceQuery"
+      responses:
+        "200":
+          description: Objects ordered by namespace, then name.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ObjectInfo"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/raw/{cluster}/{group}/{version}/{resource}/{name}:
+    get:
+      tags: [raw]
+      operationId: getObject
+      summary: One synced object, as the cluster sent it.
+      parameters:
+        - $ref: "#/components/parameters/ClusterPath"
+        - $ref: "#/components/parameters/GroupPath"
+        - $ref: "#/components/parameters/VersionPath"
+        - $ref: "#/components/parameters/ResourcePath"
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: namespace
+          in: query
+          description: Omit for cluster-scoped objects.
+          schema:
+            type: string
+        - name: format
+          in: query
+          schema:
+            type: string
+            enum: [json, yaml]
+            default: json
+      responses:
+        "200":
+          description: The object in the requested format.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+            application/yaml:
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/settings:
+    get:
+      tags: [settings]
+      operationId: getSettings
+      summary: Hub settings.
+      responses:
+        "200":
+          description: Current settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Settings"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    put:
+      tags: [settings]
+      operationId: updateSettings
+      summary: Change the hub settings.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [externalAddress]
+              properties:
+                externalAddress:
+                  $ref: "#/components/schemas/ExternalAddress"
+      responses:
+        "200":
+          description: The settings after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Settings"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/v1/openapi.yaml:
+    get:
+      tags: [operations]
+      operationId: getOpenAPI
+      summary: This specification.
+      security: []
+      responses:
+        "200":
+          description: OpenAPI 3.0 document.
+          content:
+            application/yaml:
+              schema:
+                type: string
+
+  /metrics:
+    get:
+      tags: [operations]
+      operationId: getMetrics
+      summary: Prometheus metrics.
+      description: |
+        Needs the hub token unless the hub's config file opens this endpoint.
+
+        All series are gauges. `severity` is one of the `Severity` values.
+
+        | Metric | Labels | Value |
+        |---|---|---|
+        | `kubescape_hub_vulnerabilities` | `cluster`, `severity` | All vulnerabilities |
+        | `kubescape_hub_relevant_vulnerabilities` | `cluster`, `severity` | Vulnerabilities in code that was loaded at runtime |
+        | `kubescape_hub_compliance_score` | `cluster`, `framework` | Score from 0 to 100 |
+        | `kubescape_hub_cluster_connected` | `cluster` | 1 when connected, else 0 |
+        | `kubescape_hub_cluster_last_seen_timestamp_seconds` | `cluster` | Unix time the cluster was last heard from |
+        | `kubescape_hub_cluster_data_timestamp_seconds` | `cluster` | Unix time of the newest synced object |
+      responses:
+        "200":
+          description: Prometheus text exposition format.
+          content:
+            text/plain:
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /healthz:
+    get:
+      tags: [operations]
+      operationId: getHealth
+      summary: Liveness check.
+      security: []
+      responses:
+        "200":
+          description: The hub is running.
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: ok
+
+components:
+  securitySchemes:
+    hubToken:
+      type: http
+      scheme: bearer
+      description: The single hub credential.
+
+  parameters:
+    ClusterPath:
+      name: cluster
+      in: path
+      required: true
+      schema:
+        $ref: "#/components/schemas/ClusterName"
+    ClusterQuery:
+      name: cluster
+      in: query
+      description: Keep only the cluster with this name.
+      schema:
+        type: string
+    NamespaceQuery:
+      name: namespace
+      in: query
+      description: Keep only this namespace.
+      schema:
+        type: string
+    GroupPath:
+      name: group
+      in: path
+      required: true
+      description: API group. Use `core` for the core group.
+      schema:
+        type: string
+      example: spdx.softwarecomposition.kubescape.io
+    VersionPath:
+      name: version
+      in: path
+      required: true
+      schema:
+        type: string
+      example: v1beta1
+    ResourcePath:
+      name: resource
+      in: path
+      required: true
+      description: Plural resource name, in lower case.
+      schema:
+        type: string
+      example: vulnerabilitymanifestsummaries
+
+  responses:
+    BadRequest:
+      description: The request is not valid.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: The hub token is missing or wrong.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: No such cluster, workload or object.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          description: What went wrong, for a person to read.
+
+    ClusterName:
+      type: string
+      description: Unique name of a member cluster. It is the cluster's `clusterName` Helm value.
+      pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+      maxLength: 63
+      example: prod-us-east
+
+    Severity:
+      type: string
+      enum: [critical, high, medium, low, negligible, unknown]
+
+    VulnerabilityCounters:
+      type: object
+      required: [all, relevant]
+      properties:
+        all:
+          type: integer
+          minimum: 0
+        relevant:
+          type: integer
+          minimum: 0
+          description: Vulnerabilities in code that was loaded at runtime.
+
+    SeverityCounts:
+      type: object
+      description: The severities of a Kubescape `VulnerabilityManifestSummary`.
+      required: [critical, high, medium, low, negligible, unknown]
+      properties:
+        critical:
+          $ref: "#/components/schemas/VulnerabilityCounters"
+        high:
+          $ref: "#/components/schemas/VulnerabilityCounters"
+        medium:
+          $ref: "#/components/schemas/VulnerabilityCounters"
+        low:
+          $ref: "#/components/schemas/VulnerabilityCounters"
+        negligible:
+          $ref: "#/components/schemas/VulnerabilityCounters"
+        unknown:
+          $ref: "#/components/schemas/VulnerabilityCounters"
+
+    Cluster:
+      type: object
+      required: [id, name, status, lastSeen, dataAsOf, objectCount, syncedKinds]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The account the cluster connects with.
+        name:
+          $ref: "#/components/schemas/ClusterName"
+        status:
+          type: string
+          enum: [Connected, Disconnected]
+          description: Whether the cluster has a live connection to the hub.
+        lastSeen:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the cluster was last heard from. Null until it first connects.
+        dataAsOf:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the newest object of the cluster was synced. Null while it has none.
+        objectCount:
+          type: integer
+          minimum: 0
+        syncedKinds:
+          type: array
+          items:
+            $ref: "#/components/schemas/KindCount"
+
+    KindCount:
+      type: object
+      required: [group, version, resource, objects]
+      properties:
+        group:
+          type: string
+          description: API group. Empty for the core group.
+        version:
+          type: string
+        resource:
+          type: string
+        objects:
+          type: integer
+          minimum: 0
+
+    AddedCluster:
+      type: object
+      required: [cluster, credentials, helmCommand]
+      properties:
+        cluster:
+          $ref: "#/components/schemas/Cluster"
+        credentials:
+          type: object
+          required: [account, accessKey]
+          properties:
+            account:
+              type: string
+              format: uuid
+            accessKey:
+              type: string
+              description: Shown once. The hub keeps only a hash.
+        helmCommand:
+          type: string
+          description: Installs or upgrades the Kubescape operator on the member cluster so that it syncs to this hub.
+
+    ClusterVulnerabilities:
+      allOf:
+        - type: object
+          required: [cluster]
+          properties:
+            cluster:
+              $ref: "#/components/schemas/ClusterName"
+        - $ref: "#/components/schemas/SeverityCounts"
+
+    WorkloadVulnerabilities:
+      allOf:
+        - type: object
+          required: [cluster, namespace, kind, workload, container, image]
+          properties:
+            cluster:
+              $ref: "#/components/schemas/ClusterName"
+            namespace:
+              type: string
+            kind:
+              type: string
+              description: Workload kind, for example `Deployment`.
+            workload:
+              type: string
+            container:
+              type: string
+            image:
+              type: string
+        - $ref: "#/components/schemas/SeverityCounts"
+
+    ClusterCompliance:
+      type: object
+      required: [cluster, frameworks]
+      properties:
+        cluster:
+          $ref: "#/components/schemas/ClusterName"
+        frameworks:
+          type: array
+          items:
+            type: object
+            required: [name, score]
+            properties:
+              name:
+                type: string
+                example: NSA
+              score:
+                $ref: "#/components/schemas/Score"
+
+    Score:
+      type: number
+      minimum: 0
+      maximum: 100
+
+    WorkloadInstance:
+      type: object
+      required: [cluster, namespace, kind, workload, containers, complianceScore]
+      properties:
+        cluster:
+          $ref: "#/components/schemas/ClusterName"
+        namespace:
+          type: string
+        kind:
+          type: string
+        workload:
+          type: string
+        containers:
+          type: array
+          items:
+            allOf:
+              - type: object
+                required: [container, image]
+                properties:
+                  container:
+                    type: string
+                  image:
+                    type: string
+              - $ref: "#/components/schemas/SeverityCounts"
+        complianceScore:
+          type: number
+          minimum: 0
+          maximum: 100
+          nullable: true
+          description: Null when the cluster synced no configuration scan for the workload.
+
+    ObjectInfo:
+      type: object
+      required: [namespace, name, resourceVersion, syncedAt]
+      properties:
+        namespace:
+          type: string
+          description: Empty for cluster-scoped objects.
+        name:
+          type: string
+        resourceVersion:
+          type: string
+        syncedAt:
+          type: string
+          format: date-time
+
+    ExternalAddress:
+      type: string
+      description: Address member clusters reach the hub at. A value without a scheme means HTTPS.
+      example: https://hub.example.com
+
+    Settings:
+      type: object
+      required: [externalAddress, externalAddressSource]
+      properties:
+        externalAddress:
+          allOf:
+            - $ref: "#/components/schemas/ExternalAddress"
+          nullable: true
+          description: Null until it is set.
+        externalAddressSource:
+          type: string
+          enum: [config, settings]
+          description: "`config` while the value comes from the hub's config file, `settings` once it was changed through this API."
