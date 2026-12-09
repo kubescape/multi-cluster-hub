@@ -28,6 +28,7 @@ func synchronizerURL(externalAddress string) (string, error) {
 
 // serviceDiscovery tells member clusters where the synchronizer is. The other
 // services of a Kubescape backend stay empty: the hub does not have them.
+// It does not use the library's response writer because of kubescape/backend#68.
 func serviceDiscovery(externalAddress string) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		if externalAddress == "" {
