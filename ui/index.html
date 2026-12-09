@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kubescape Hub</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<aside class="sidebar">
+  <div class="brand">
+    <!-- inline shield logo -->
+    <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true">
+      <path d="M12 2 L21 5.5 V11 C21 16.5 17.3 20.6 12 22 C6.7 20.6 3 16.5 3 11 V5.5 Z"
+            fill="#7c6bf2"/>
+      <path d="M8.2 11.8 L11 14.6 L16 9" fill="none" stroke="#fff"
+            stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <div>
+      <div class="brand-name">Kubescape Hub</div>
+      <div class="brand-sub">multi-cluster data plane</div>
+    </div>
+  </div>
+
+  <nav>
+    <a href="#/clusters" data-nav="clusters">Clusters</a>
+    <a href="#/vulnerabilities" data-nav="vulnerabilities">Vulnerabilities</a>
+    <a href="#/compliance" data-nav="compliance">Compliance</a>
+    <a href="#/workloads" data-nav="workloads">Workload detail</a>
+    <a href="#/api" data-nav="api">REST API</a>
+    <a href="#/settings" data-nav="settings">Settings</a>
+  </nav>
+
+  <div class="sidebar-footer">
+    <span class="dot dot-ok"></span> hub: read-only view<br>
+    single tenant &middot; latest state only
+  </div>
+</aside>
+
+<main class="content">
+
+  <!-- ===================== Clusters ===================== -->
+  <section id="page-clusters" class="page">
+    <header class="page-header">
+      <div>
+        <h1>Clusters</h1>
+        <p class="data-asof" id="clusters-asof"></p>
+      </div>
+      <button class="btn btn-primary" id="btn-add-cluster">+ Add cluster</button>
+    </header>
+
+    <div id="clusters-table-wrap"></div>
+
+    <div id="clusters-empty" class="empty-state hidden">
+      <svg viewBox="0 0 24 24" width="48" height="48" aria-hidden="true">
+        <path d="M12 2 L21 5.5 V11 C21 16.5 17.3 20.6 12 22 C6.7 20.6 3 16.5 3 11 V5.5 Z"
+              fill="none" stroke="#b9b3e8" stroke-width="1.5"/>
+      </svg>
+      <h2>Connect your first cluster</h2>
+      <p>No member clusters are streaming data to this hub yet. Click
+         <strong>Add cluster</strong> to generate credentials and a Helm
+         command that installs the Kubescape synchronizer in your cluster.</p>
+      <button class="btn btn-primary" id="btn-add-cluster-empty">+ Add cluster</button>
+    </div>
+  </section>
+
+  <!-- ===================== Vulnerabilities ===================== -->
+  <section id="page-vulnerabilities" class="page hidden">
+    <header class="page-header">
+      <div>
+        <h1>Vulnerabilities</h1>
+        <p class="data-asof" id="vuln-asof"></p>
+      </div>
+    </header>
+
+    <div class="cards-row" id="vuln-cluster-cards"></div>
+
+    <div class="filters">
+      <label>Cluster
+        <select id="vuln-filter-cluster"><option value="">All clusters</option></select>
+      </label>
+      <label>Namespace
+        <select id="vuln-filter-namespace"><option value="">All namespaces</option></select>
+      </label>
+      <label>Severity
+        <select id="vuln-filter-severity">
+          <option value="">Any severity</option>
+          <option value="critical">Has Critical</option>
+          <option value="high">Has High</option>
+          <option value="medium">Has Medium</option>
+          <option value="low">Has Low</option>
+        </select>
+      </label>
+    </div>
+
+    <div id="vuln-table-wrap"></div>
+  </section>
+
+  <!-- ===================== Compliance ===================== -->
+  <section id="page-compliance" class="page hidden">
+    <header class="page-header">
+      <div>
+        <h1>Compliance</h1>
+        <p class="data-asof" id="compliance-asof"></p>
+      </div>
+    </header>
+    <p class="hint">Configuration-scan scores per framework. Higher is better.</p>
+    <div id="compliance-table-wrap"></div>
+  </section>
+
+  <!-- ===================== Workload detail ===================== -->
+  <section id="page-workloads" class="page hidden">
+    <header class="page-header">
+      <div>
+        <h1>Workload detail</h1>
+        <p class="data-asof" id="workload-asof"></p>
+      </div>
+    </header>
+
+    <div class="filters">
+      <label>Cluster
+        <select id="workload-filter-cluster"><option value="">All clusters</option></select>
+      </label>
+      <label>Namespace
+        <select id="workload-filter-namespace"><option value="">All namespaces</option></select>
+      </label>
+      <label>Workload
+        <select id="workload-select"></select>
+      </label>
+    </div>
+
+    <div id="workload-detail-wrap"></div>
+  </section>
+
+  <!-- ===================== REST API ===================== -->
+  <section id="page-api" class="page hidden">
+    <header class="page-header">
+      <div>
+        <h1>REST API</h1>
+        <p class="data-asof" id="api-asof"></p>
+      </div>
+      <div class="header-actions">
+        <button class="btn" id="api-copy-spec">Copy OpenAPI YAML</button>
+        <a class="btn btn-primary" id="api-download-spec" download="openapi.yaml" href="#">Download openapi.yaml</a>
+      </div>
+    </header>
+    <p class="hint">Read-only API served by this hub. The spec is also available at
+      <code>GET /api/v1/openapi.yaml</code>. Pick an endpoint and try it — responses
+      below come from the mock data.</p>
+    <div id="api-endpoint-list"></div>
+    <div id="api-endpoint-detail" class="panel"></div>
+  </section>
+
+  <!-- ===================== Settings ===================== -->
+  <section id="page-settings" class="page hidden">
+    <header class="page-header">
+      <div>
+        <h1>Settings</h1>
+        <p class="data-asof" id="settings-asof"></p>
+      </div>
+    </header>
+
+    <div class="panel">
+      <h2>Hub external address</h2>
+      <p class="hint">DNS name or IP that member clusters use to reach this hub.
+        Seeded from <code id="settings-addr-source"></code>, stored in the hub DB,
+        and embedded in the <em>Add cluster</em> Helm command.</p>
+      <form id="settings-form" class="settings-form">
+        <input type="text" id="settings-address" placeholder="hub.example.com:443">
+        <button class="btn btn-primary" type="submit">Save</button>
+        <span id="settings-saved" class="saved-note hidden">Saved (in-memory)</span>
+      </form>
+    </div>
+
+    <div class="panel">
+      <h2>API token</h2>
+      <p class="hint">Read-only token for the future hub REST API (placeholder).</p>
+      <code class="token-box" id="settings-token"></code>
+    </div>
+  </section>
+
+</main>
+
+<!-- ===================== Add cluster dialog ===================== -->
+<div class="modal-backdrop hidden" id="modal-add">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-add-title">
+    <h2 id="modal-add-title">Add cluster</h2>
+
+    <!-- step 0: hub address missing -->
+    <div id="add-step-address" class="hidden">
+      <p>The hub external address is not set. Member clusters need it to reach
+         the hub — enter it first (you can change it later in Settings).</p>
+      <label class="modal-label">Hub external address
+        <input type="text" id="add-address-input" placeholder="hub.example.com:443">
+      </label>
+      <div class="modal-actions">
+        <button class="btn" data-close-modal>Cancel</button>
+        <button class="btn btn-primary" id="add-address-save">Save &amp; continue</button>
+      </div>
+    </div>
+
+    <!-- step 1: name -->
+    <div id="add-step-name" class="hidden">
+      <label class="modal-label">Cluster name
+        <input type="text" id="add-name-input" placeholder="e.g. prod-us-west">
+      </label>
+      <div class="modal-actions">
+        <button class="btn" data-close-modal>Cancel</button>
+        <button class="btn btn-primary" id="add-name-next">Generate credentials</button>
+      </div>
+    </div>
+
+    <!-- step 2: credentials + helm command -->
+    <div id="add-step-creds" class="hidden">
+      <p>Credentials generated for <strong id="add-creds-name"></strong>.
+         Run this on the member cluster to install the synchronizer and start
+         streaming Kubescape data to the hub:</p>
+      <div class="cred-row"><span>Client ID</span><code id="add-cred-clientid"></code></div>
+      <div class="cred-row"><span>Token</span><code id="add-cred-token"></code></div>
+      <pre class="helm-cmd" id="add-helm-cmd"></pre>
+      <div class="modal-actions">
+        <button class="btn" id="add-copy-cmd">Copy command</button>
+        <button class="btn btn-primary" data-close-modal>Done</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== Remove cluster dialog ===================== -->
+<div class="modal-backdrop hidden" id="modal-remove">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-remove-title">
+    <h2 id="modal-remove-title">Remove cluster</h2>
+    <p>Remove <strong id="remove-cluster-name"></strong> from the hub?
+       Its synchronizer credentials will be <strong>revoked</strong> and the
+       cluster will stop streaming data.</p>
+    <label class="check-label">
+      <input type="checkbox" id="remove-purge">
+      Also purge this cluster's synced data from the hub database
+    </label>
+    <div class="modal-actions">
+      <button class="btn" data-close-modal>Cancel</button>
+      <button class="btn btn-danger" id="remove-confirm">Revoke &amp; remove</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== Raw object dialog ===================== -->
+<div class="modal-backdrop hidden" id="modal-raw">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-raw-title">
+    <h2 id="modal-raw-title">VulnerabilityManifestSummary</h2>
+    <p class="hint"><code id="raw-endpoint"></code></p>
+    <pre class="helm-cmd raw-yaml" id="raw-yaml"></pre>
+    <div class="modal-actions">
+      <button class="btn" id="raw-copy">Copy YAML</button>
+      <button class="btn btn-primary" data-close-modal>Close</button>
+    </div>
+  </div>
+</div>
+
+<script src="js/mock-data.js"></script>
+<script src="js/app.js"></script>
+<script src="js/api-explorer.js"></script>
+</body>
+</html>
