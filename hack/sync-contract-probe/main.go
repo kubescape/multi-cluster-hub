@@ -1,9 +1,11 @@
+//go:build ignore
+
 // Probe for T0.1. It runs the synchronizer core as client and server, each with
 // the mock adapter, and prints every websocket message that crosses the wire.
 //
 // Run it from the synchronizer clone, so its module resolves the imports:
 //
-//	cd synchronizer && go run ../hub/hack/sync-contract-probe/main.go
+//	cd synchronizer && go run ../multi-cluster-hub/hack/sync-contract-probe/main.go
 package main
 
 import (

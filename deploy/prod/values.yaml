@@ -1,0 +1,5 @@
+# Helm values for the PROD hub.
+# The promote workflow sets the image through a pull request to main.
+image:
+  repository: ""
+  tag: ""

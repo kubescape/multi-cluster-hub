@@ -1,0 +1,55 @@
+name: promote
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - deploy/staging/values.yaml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: promote
+  cancel-in-progress: false
+
+jobs:
+  open-pr:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Open a pull request that sets the staging image in the PROD values
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          REPOSITORY="$(yq '.image.repository' deploy/staging/values.yaml)"
+          TAG="$(yq '.image.tag' deploy/staging/values.yaml)"
+          export REPOSITORY TAG
+          if [[ -z "$TAG" ]]; then
+            echo "staging has no image yet"
+            exit 0
+          fi
+          if [[ ! "$REPOSITORY" =~ ^ghcr\.io/[a-z0-9._/-]+$ || ! "$TAG" =~ ^sha-[0-9a-f]{12}$ ]]; then
+            echo "::error::unexpected image in deploy/staging/values.yaml"
+            exit 1
+          fi
+          yq -i '.image.repository = strenv(REPOSITORY) | .image.tag = strenv(TAG)' deploy/prod/values.yaml
+          if git diff --quiet; then
+            echo "PROD already runs $TAG"
+            exit 0
+          fi
+          branch="promote/$TAG"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -m "chore(prod): deploy $TAG" deploy/prod/values.yaml
+          git push --force origin "$branch"
+          if [[ -z "$(gh pr list --head "$branch" --state open --json number --jq '.[].number')" ]]; then
+            gh pr create --base main --head "$branch" \
+              --title "Promote $TAG to PROD" \
+              --body "Sets the PROD image to \`$REPOSITORY:$TAG\`, the image that staging runs."
+          fi

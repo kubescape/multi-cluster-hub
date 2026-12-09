@@ -1,0 +1,55 @@
+name: staging
+
+on:
+  push:
+    branches: [staging]
+    paths-ignore:
+      - deploy/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging
+  cancel-in-progress: false
+
+jobs:
+  test:
+    uses: ./.github/workflows/ci.yaml
+
+  image:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build and push the image
+        env:
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: |
+          repository="ghcr.io/${GITHUB_REPOSITORY,,}"
+          tag="sha-${GITHUB_SHA::12}"
+          echo "$REGISTRY_TOKEN" | docker login ghcr.io --username "$REGISTRY_USER" --password-stdin
+          docker build -f build/Dockerfile --build-arg image_version="$tag" -t "$repository:$tag" .
+          docker push "$repository:$tag"
+          echo "REPOSITORY=$repository" >> "$GITHUB_ENV"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+
+      - name: Set the image in the staging values
+        run: |
+          # Edit the tip of staging, which may have moved since this run started.
+          git fetch origin staging
+          git switch --detach origin/staging
+          yq -i '.image.repository = strenv(REPOSITORY) | .image.tag = strenv(TAG)' deploy/staging/values.yaml
+          if git diff --quiet; then
+            echo "staging already runs $TAG"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore(staging): deploy $TAG" deploy/staging/values.yaml
+          git push origin HEAD:staging

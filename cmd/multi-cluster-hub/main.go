@@ -1,0 +1,55 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"net"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/kubescape/go-logger"
+	"github.com/kubescape/go-logger/helpers"
+	"github.com/kubescape/multi-cluster-hub/internal/config"
+	"github.com/kubescape/multi-cluster-hub/internal/server"
+)
+
+// initLogger applies the log settings of the config file.
+// The KS_LOGGER_* variables stay as local overrides.
+func initLogger(cfg config.Config) error {
+	name := cfg.LoggerName
+	if os.Getenv(logger.EnvLoggerName) != "" {
+		name = ""
+	}
+	logger.InitLogger(name)
+	if os.Getenv(logger.EnvLoggerLevel) != "" {
+		return nil
+	}
+	return logger.L().SetLevel(cfg.LogLevel)
+}
+
+func main() {
+	configPath := flag.String("config", config.DefaultPath, "path to the configuration file")
+	flag.Parse()
+
+	cfg, err := config.Load(*configPath)
+	if err != nil {
+		logger.L().Fatal("load configuration", helpers.Error(err))
+	}
+	if err := initLogger(cfg); err != nil {
+		logger.L().Fatal("set up logging", helpers.Error(err))
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	listener, err := net.Listen("tcp", cfg.ListenAddress)
+	if err != nil {
+		logger.L().Fatal("listen", helpers.Error(err))
+	}
+	logger.L().Info("hub started", helpers.String("address", listener.Addr().String()))
+	if err := server.Run(ctx, listener, server.NewHandler()); err != nil {
+		logger.L().Fatal("hub stopped", helpers.Error(err))
+	}
+	logger.L().Info("hub stopped")
+}

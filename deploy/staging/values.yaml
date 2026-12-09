@@ -1,0 +1,5 @@
+# Helm values for the staging hub.
+# The staging workflow sets the image on every push to the staging branch.
+image:
+  repository: ""
+  tag: ""

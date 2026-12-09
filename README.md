@@ -7,8 +7,29 @@ to the hub via a synchronizer, and the hub presents an aggregated,
 latest-state view across the fleet.
 
 This repository currently contains a **static UI mockup** (user-perspective
-prototype) of the hub. There is no backend yet — all data is hardcoded mock
-data shaped like a future REST API.
+prototype) of the hub and the **scaffold of the hub service**. The service
+only answers a health check so far — all UI data is hardcoded mock data shaped
+like a future REST API.
+
+## Running the service
+
+```
+go run ./cmd/multi-cluster-hub -config configuration/config.json
+curl http://localhost:8080/healthz
+```
+
+The static configuration comes from a JSON file. The default path is
+`/etc/config/config.json`; [configuration/config.json](configuration/config.json)
+is a sample. Environment variables are only for local tweaks: `KS_LOGGER_NAME`
+and `KS_LOGGER_LEVEL` override the log settings of the file.
+
+## Branches and pipeline
+
+- Pull requests to `staging` and `main` run vet, tests, and an image build.
+- A push to `staging` pushes the image to `ghcr.io` and sets it in
+  `deploy/staging/values.yaml`.
+- Merging `staging` into `main` opens a pull request that sets the same image
+  in `deploy/prod/values.yaml`. The Kubescape maintainers are asked to review it.
 
 ## Opening the mockup
 

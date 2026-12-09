@@ -1,0 +1,2 @@
+# GitHub asks these owners to review every pull request that changes PROD.
+/deploy/prod/ @kubescape/maintainers
