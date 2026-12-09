@@ -2,7 +2,11 @@ module github.com/kubescape/multi-cluster-hub
 
 go 1.27.0
 
-require github.com/kubescape/go-logger v0.0.35
+require (
+	github.com/evanphx/json-patch v5.9.0+incompatible
+	github.com/google/uuid v1.6.0
+	github.com/kubescape/go-logger v0.0.35
+)
 
 require (
 	github.com/briandowns/spinner v1.23.2 // indirect
@@ -11,10 +15,10 @@ require (
 	github.com/fatih/color v1.19.0 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
-	github.com/google/uuid v1.6.0 // indirect
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.31.0 // indirect
 	github.com/mattn/go-colorable v0.1.16 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
+	github.com/pkg/errors v0.9.1 // indirect
 	github.com/uptrace/opentelemetry-go-extra/otelutil v0.4.0 // indirect
 	github.com/uptrace/opentelemetry-go-extra/otelzap v0.4.0 // indirect
 	github.com/uptrace/uptrace-go v1.47.0 // indirect

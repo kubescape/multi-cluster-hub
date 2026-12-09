@@ -7,7 +7,7 @@ import (
 )
 
 func TestLoad(t *testing.T) {
-	defaults := Config{ListenAddress: ":8080", LogLevel: "info", LoggerName: "pretty"}
+	defaults := Config{ListenAddress: ":8080", LogLevel: "info", LoggerName: "zap"}
 	tests := []struct {
 		name    string
 		content string
@@ -17,8 +17,8 @@ func TestLoad(t *testing.T) {
 		{name: "defaults", content: `{}`, want: defaults},
 		{
 			name:    "overrides",
-			content: `{"listenAddress": "127.0.0.1:9000", "logLevel": "debug", "loggerName": "zap"}`,
-			want:    Config{ListenAddress: "127.0.0.1:9000", LogLevel: "debug", LoggerName: "zap"},
+			content: `{"listenAddress": "127.0.0.1:9000", "logLevel": "debug", "loggerName": "pretty"}`,
+			want:    Config{ListenAddress: "127.0.0.1:9000", LogLevel: "debug", LoggerName: "pretty"},
 		},
 		{name: "missing port", content: `{"listenAddress": "localhost"}`, wantErr: true},
 		{name: "unknown level", content: `{"logLevel": "loud"}`, wantErr: true},

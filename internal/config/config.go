@@ -16,7 +16,7 @@ const (
 	DefaultPath          = "/etc/config/config.json"
 	defaultListenAddress = ":8080"
 	defaultLogLevel      = "info"
-	defaultLoggerName    = "pretty"
+	defaultLoggerName    = "zap"
 )
 
 type Config struct {
