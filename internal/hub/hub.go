@@ -1,0 +1,147 @@
+// Package hub defines the contracts between the hub's components.
+// Changing an interface here needs maintainer approval.
+package hub
+
+import (
+	"context"
+	"errors"
+	"time"
+)
+
+var (
+	ErrNotFound         = errors.New("not found")
+	ErrAlreadyExists    = errors.New("already exists")
+	ErrChecksumMismatch = errors.New("checksum mismatch")
+	ErrUnauthorized     = errors.New("unauthorized")
+)
+
+// ClusterID identifies a member cluster. Clusters send it as their account.
+type ClusterID string
+
+type Kind struct {
+	Group    string // empty for the core group
+	Version  string
+	Resource string
+}
+
+func (k Kind) String() string {
+	return k.Group + "/" + k.Version + "/" + k.Resource
+}
+
+type ObjectKey struct {
+	Cluster   ClusterID
+	Kind      Kind
+	Namespace string // empty for cluster-scoped objects
+	Name      string
+}
+
+type ObjectMeta struct {
+	Key             ObjectKey
+	Checksum        string
+	ResourceVersion string
+	SyncedAt        time.Time
+}
+
+// Row is one record of a table derived from an object.
+// Values hold string, int64, float64, bool, or time.Time.
+type Row struct {
+	Table  string
+	Values map[string]any
+}
+
+type Cluster struct {
+	ID        ClusterID
+	Name      string
+	Connected bool
+	LastSeen  time.Time // zero until the cluster first connects
+}
+
+// ChecksumFunc hashes an object the way member clusters do.
+type ChecksumFunc func(object []byte) (string, error)
+
+// Ingester is what the sync endpoint calls for the messages of a cluster.
+type Ingester interface {
+	// Put stores a JSON object, replacing any previous version.
+	Put(ctx context.Context, key ObjectKey, object []byte) error
+	// Patch applies a JSON merge patch to the stored object. It returns ErrNotFound when there is
+	// none, and ErrChecksumMismatch, storing nothing, when the result does not hash to checksum.
+	Patch(ctx context.Context, key ObjectKey, checksum string, patch []byte) error
+	// Delete removes the object. A missing object is not an error.
+	Delete(ctx context.Context, key ObjectKey) error
+	// Get returns the stored object, or ErrNotFound.
+	Get(ctx context.Context, key ObjectKey) ([]byte, error)
+	// Stat returns the stored object's metadata, or ErrNotFound.
+	Stat(ctx context.Context, key ObjectKey) (ObjectMeta, error)
+	// List returns the objects of one kind in a cluster, ordered by namespace, then name.
+	List(ctx context.Context, cluster ClusterID, kind Kind) ([]ObjectMeta, error)
+	// Counts returns the number of objects per kind in a cluster.
+	Counts(ctx context.Context, cluster ClusterID) (map[Kind]int, error)
+	// Purge removes every object of a cluster.
+	Purge(ctx context.Context, cluster ClusterID) error
+}
+
+// BlobStore holds the raw objects.
+type BlobStore interface {
+	Put(ctx context.Context, key ObjectKey, object []byte) error
+	// Get returns the object, or ErrNotFound.
+	Get(ctx context.Context, key ObjectKey) ([]byte, error)
+	// Delete removes the object. A missing object is not an error.
+	Delete(ctx context.Context, key ObjectKey) error
+	// List returns the keys of a cluster in no particular order.
+	List(ctx context.Context, cluster ClusterID) ([]ObjectKey, error)
+	// Purge removes every object of a cluster.
+	Purge(ctx context.Context, cluster ClusterID) error
+}
+
+// Index holds the metadata of every object and the rows derived from it.
+type Index interface {
+	// Upsert stores the metadata and replaces the rows derived from the object.
+	Upsert(ctx context.Context, meta ObjectMeta, rows []Row) error
+	// Delete removes the metadata and the derived rows. A missing object is not an error.
+	Delete(ctx context.Context, key ObjectKey) error
+	// Get returns the metadata, or ErrNotFound.
+	Get(ctx context.Context, key ObjectKey) (ObjectMeta, error)
+	// List returns the objects of one kind in a cluster, ordered by namespace, then name.
+	List(ctx context.Context, cluster ClusterID, kind Kind) ([]ObjectMeta, error)
+	// Counts returns the number of objects per kind in a cluster.
+	Counts(ctx context.Context, cluster ClusterID) (map[Kind]int, error)
+	// Rows returns the derived rows of one table for a cluster in no particular order.
+	Rows(ctx context.Context, cluster ClusterID, table string) ([]Row, error)
+	// Purge removes everything of a cluster.
+	Purge(ctx context.Context, cluster ClusterID) error
+}
+
+// Extractor derives the rows to index from the objects of one kind.
+type Extractor interface {
+	Kind() Kind
+	// Extract must not keep or change object.
+	Extract(key ObjectKey, object []byte) ([]Row, error)
+}
+
+// CredentialStore holds one access key per cluster.
+type CredentialStore interface {
+	// Issue returns a new access key and invalidates the previous one. The key cannot be read again.
+	Issue(ctx context.Context, cluster ClusterID) (accessKey string, err error)
+	// Verify returns ErrUnauthorized unless accessKey is the cluster's current key.
+	Verify(ctx context.Context, cluster ClusterID, accessKey string) error
+	// Revoke invalidates the cluster's key. A cluster without a key is not an error.
+	Revoke(ctx context.Context, cluster ClusterID) error
+}
+
+// Registry holds the member clusters and their live connections.
+type Registry interface {
+	// Add registers a cluster under a new ID. It returns ErrAlreadyExists when the name is taken.
+	Add(ctx context.Context, name string) (Cluster, error)
+	// Get returns the cluster, or ErrNotFound.
+	Get(ctx context.Context, id ClusterID) (Cluster, error)
+	// List returns all clusters ordered by name.
+	List(ctx context.Context) ([]Cluster, error)
+	// Remove closes the cluster's connection and forgets the cluster, or returns ErrNotFound.
+	Remove(ctx context.Context, id ClusterID) error
+	// Connect records a new connection and closes the one it replaces. It returns ErrNotFound for an unknown cluster.
+	Connect(ctx context.Context, id ClusterID, connectionID string, closeConnection func()) error
+	// Disconnect records that a connection ended. It is ignored once a newer connection has replaced it.
+	Disconnect(ctx context.Context, id ClusterID, connectionID string) error
+	// Touch records that the cluster was heard from, or returns ErrNotFound.
+	Touch(ctx context.Context, id ClusterID) error
+}
