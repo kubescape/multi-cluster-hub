@@ -10,6 +10,7 @@ import (
 
 	v3 "github.com/kubescape/backend/pkg/servicediscovery/v3"
 	"github.com/kubescape/multi-cluster-hub/internal/hub"
+	"github.com/kubescape/synchronizer/adapters"
 )
 
 const (
@@ -21,6 +22,7 @@ const (
 type Options struct {
 	ExternalAddress string // may be empty
 	Credentials     hub.CredentialStore
+	SyncAdapter     adapters.Adapter // nil until the hub adapter exists
 }
 
 func NewHandler(opts Options) http.Handler {
@@ -29,9 +31,14 @@ func NewHandler(opts Options) http.Handler {
 		_, _ = w.Write([]byte("ok"))
 	})
 	mux.Handle("GET "+v3.ServiceDiscoveryPathV3, serviceDiscovery(opts.ExternalAddress))
-	mux.Handle("GET "+synchronizerPath, syncAuth(opts.Credentials, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+
+	syncEndpoint := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotImplemented, "the sync endpoint is not implemented yet")
-	})))
+	}))
+	if opts.SyncAdapter != nil {
+		syncEndpoint = syncHandler(opts.SyncAdapter)
+	}
+	mux.Handle("GET "+synchronizerPath, syncAuth(opts.Credentials, syncEndpoint))
 	return mux
 }
 
