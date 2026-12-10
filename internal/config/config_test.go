@@ -7,7 +7,7 @@ import (
 )
 
 func TestLoad(t *testing.T) {
-	defaults := Config{ListenAddress: ":8080", LogLevel: "info", LoggerName: "zap"}
+	defaults := Config{ListenAddress: ":8080", DatabasePath: "/data/hub.db", LogLevel: "info", LoggerName: "zap"}
 	tests := []struct {
 		name    string
 		content string
@@ -17,10 +17,11 @@ func TestLoad(t *testing.T) {
 		{name: "defaults", content: `{}`, want: defaults},
 		{
 			name:    "overrides",
-			content: `{"listenAddress": "127.0.0.1:9000", "externalAddress": "hub.example.com", "logLevel": "debug", "loggerName": "pretty"}`,
-			want:    Config{ListenAddress: "127.0.0.1:9000", ExternalAddress: "hub.example.com", LogLevel: "debug", LoggerName: "pretty"},
+			content: `{"listenAddress": "127.0.0.1:9000", "externalAddress": "hub.example.com", "databasePath": "hub.db", "logLevel": "debug", "loggerName": "pretty"}`,
+			want:    Config{ListenAddress: "127.0.0.1:9000", ExternalAddress: "hub.example.com", DatabasePath: "hub.db", LogLevel: "debug", LoggerName: "pretty"},
 		},
 		{name: "missing port", content: `{"listenAddress": "localhost"}`, wantErr: true},
+		{name: "empty database path", content: `{"databasePath": ""}`, wantErr: true},
 		{name: "external address with a path", content: `{"externalAddress": "https://hub.example.com/hub"}`, wantErr: true},
 		{name: "unknown level", content: `{"logLevel": "loud"}`, wantErr: true},
 		{name: "unknown logger", content: `{"loggerName": "fancy"}`, wantErr: true},

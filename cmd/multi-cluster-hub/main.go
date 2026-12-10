@@ -12,6 +12,7 @@ import (
 	"github.com/kubescape/go-logger/helpers"
 	"github.com/kubescape/multi-cluster-hub/internal/config"
 	"github.com/kubescape/multi-cluster-hub/internal/server"
+	"github.com/kubescape/multi-cluster-hub/internal/sqlstore"
 )
 
 // initLogger applies the log settings of the config file.
@@ -43,12 +44,25 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
+	db, err := sqlstore.OpenSQLite(cfg.DatabasePath)
+	if err != nil {
+		logger.L().Fatal("open database", helpers.Error(err))
+	}
+	defer db.Close()
+	if err := sqlstore.Migrate(ctx, db); err != nil {
+		logger.L().Fatal("migrate database", helpers.Error(err))
+	}
+
 	listener, err := net.Listen("tcp", cfg.ListenAddress)
 	if err != nil {
 		logger.L().Fatal("listen", helpers.Error(err))
 	}
 	logger.L().Info("hub started", helpers.String("address", listener.Addr().String()))
-	if err := server.Run(ctx, listener, server.NewHandler(cfg.ExternalAddress)); err != nil {
+	handler := server.NewHandler(server.Options{
+		ExternalAddress: cfg.ExternalAddress,
+		Credentials:     sqlstore.NewCredentialStore(db),
+	})
+	if err := server.Run(ctx, listener, handler); err != nil {
 		logger.L().Fatal("hub stopped", helpers.Error(err))
 	}
 	logger.L().Info("hub stopped")

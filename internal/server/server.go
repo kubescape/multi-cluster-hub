@@ -9,6 +9,7 @@ import (
 	"time"
 
 	v3 "github.com/kubescape/backend/pkg/servicediscovery/v3"
+	"github.com/kubescape/multi-cluster-hub/internal/hub"
 )
 
 const (
@@ -16,13 +17,21 @@ const (
 	shutdownTimeout   = 30 * time.Second
 )
 
-// NewHandler returns the hub's routes. externalAddress may be empty.
-func NewHandler(externalAddress string) http.Handler {
+// Options holds what the routes need.
+type Options struct {
+	ExternalAddress string // may be empty
+	Credentials     hub.CredentialStore
+}
+
+func NewHandler(opts Options) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("ok"))
 	})
-	mux.Handle("GET "+v3.ServiceDiscoveryPathV3, serviceDiscovery(externalAddress))
+	mux.Handle("GET "+v3.ServiceDiscoveryPathV3, serviceDiscovery(opts.ExternalAddress))
+	mux.Handle("GET "+synchronizerPath, syncAuth(opts.Credentials, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusNotImplemented, "the sync endpoint is not implemented yet")
+	})))
 	return mux
 }
 

@@ -22,7 +22,7 @@ func TestServiceDiscovery(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.externalAddress, func(t *testing.T) {
-			hub := httptest.NewServer(NewHandler(tt.externalAddress))
+			hub := httptest.NewServer(NewHandler(Options{ExternalAddress: tt.externalAddress}))
 			defer hub.Close()
 			client, err := v3.NewServiceDiscoveryClientV3(hub.URL)
 			if err != nil {
@@ -50,7 +50,7 @@ func TestServiceDiscovery(t *testing.T) {
 
 func TestServiceDiscoveryWithoutExternalAddress(t *testing.T) {
 	rec := httptest.NewRecorder()
-	NewHandler("").ServeHTTP(rec, httptest.NewRequest(http.MethodGet, v3.ServiceDiscoveryPathV3, nil))
+	NewHandler(Options{}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, v3.ServiceDiscoveryPathV3, nil))
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusServiceUnavailable)
 	}

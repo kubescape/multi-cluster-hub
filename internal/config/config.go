@@ -18,6 +18,7 @@ import (
 const (
 	DefaultPath          = "/etc/config/config.json"
 	defaultListenAddress = ":8080"
+	defaultDatabasePath  = "/data/hub.db"
 	defaultLogLevel      = "info"
 	defaultLoggerName    = "zap"
 )
@@ -26,8 +27,10 @@ type Config struct {
 	ListenAddress string `json:"listenAddress"`
 	// ExternalAddress is where member clusters reach the hub. Empty until it is known.
 	ExternalAddress string `json:"externalAddress"`
-	LogLevel        string `json:"logLevel"`
-	LoggerName      string `json:"loggerName"`
+	// DatabasePath is the SQLite file. Its directory must exist.
+	DatabasePath string `json:"databasePath"`
+	LogLevel     string `json:"logLevel"`
+	LoggerName   string `json:"loggerName"`
 }
 
 func Load(path string) (Config, error) {
@@ -39,6 +42,7 @@ func Load(path string) (Config, error) {
 
 	cfg := Config{
 		ListenAddress: defaultListenAddress,
+		DatabasePath:  defaultDatabasePath,
 		LogLevel:      defaultLogLevel,
 		LoggerName:    defaultLoggerName,
 	}
@@ -54,6 +58,9 @@ func Load(path string) (Config, error) {
 		if _, err := ParseExternalAddress(cfg.ExternalAddress); err != nil {
 			return Config{}, fmt.Errorf("externalAddress: %w", err)
 		}
+	}
+	if cfg.DatabasePath == "" {
+		return Config{}, errors.New("databasePath is empty")
 	}
 	if helpers.ToLevel(cfg.LogLevel) == helpers.UnknownLevel {
 		return Config{}, fmt.Errorf("logLevel: unknown level %q", cfg.LogLevel)

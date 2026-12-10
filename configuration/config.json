@@ -1,6 +1,7 @@
 {
   "listenAddress": ":8080",
   "externalAddress": "http://localhost:8080",
+  "databasePath": "hub.db",
   "logLevel": "info",
   "loggerName": "zap"
 }
