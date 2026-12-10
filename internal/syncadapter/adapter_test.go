@@ -23,6 +23,8 @@ import (
 	"github.com/kubescape/synchronizer/domain"
 )
 
+const waitTimeout = 5 * time.Second
+
 // recordingIngester records puts and deletes. Any other call panics: the
 // embedded interface is nil.
 type recordingIngester struct {
@@ -57,9 +59,67 @@ func (g *recordingIngester) object(key hub.ObjectKey) ([]byte, bool) {
 	return object, ok
 }
 
-func identityContext(t *testing.T, account, cluster string) context.Context {
+// stores are the real registry and credential store on a fresh SQLite file.
+type stores struct {
+	registry    *sqlstore.Registry
+	credentials *sqlstore.CredentialStore
+}
+
+func newStores(t *testing.T) stores {
+	t.Helper()
+	db, err := sqlstore.OpenSQLite(filepath.Join(t.TempDir(), "hub.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	if err := sqlstore.Migrate(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	registry, err := sqlstore.NewRegistry(t.Context(), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return stores{registry: registry, credentials: sqlstore.NewCredentialStore(db)}
+}
+
+// register adds a cluster and returns its ID and access key.
+func (s stores) register(t *testing.T, name string) (hub.ClusterID, string) {
+	t.Helper()
+	cluster, err := s.registry.Add(t.Context(), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accessKey, err := s.credentials.Issue(t.Context(), cluster.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cluster.ID, accessKey
+}
+
+func (s stores) cluster(t *testing.T, id hub.ClusterID) hub.Cluster {
+	t.Helper()
+	cluster, err := s.registry.Get(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cluster
+}
+
+func identityContext(t *testing.T, account hub.ClusterID, cluster string) context.Context {
 	return context.WithValue(t.Context(), domain.ContextKeyClientIdentifier,
-		domain.ClientIdentifier{Account: account, Cluster: cluster})
+		domain.ClientIdentifier{Account: string(account), Cluster: cluster, ConnectionId: "c1"})
+}
+
+// eventually waits until condition holds.
+func eventually(t *testing.T, what string, condition func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(waitTimeout)
+	for !condition() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting until %s", what)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 var (
@@ -67,11 +127,20 @@ var (
 	summaries  = domain.Kind{Group: "spdx.softwarecomposition.kubescape.io", Version: "v1beta1", Resource: "vulnerabilitymanifestsummaries"}
 )
 
+// newAdapter returns an adapter for a registered cluster, as the handler sets it up.
+func newAdapter(t *testing.T, ingester hub.Ingester) (*syncadapter.Adapter, context.Context, hub.ClusterID, stores) {
+	t.Helper()
+	s := newStores(t)
+	id, _ := s.register(t, "prod")
+	ctx := identityContext(t, id, "prod")
+	adapter := syncadapter.New(ingester, s.registry)
+	adapter.RegisterCallbacks(ctx, domain.Callbacks{})
+	return adapter, ctx, id, s
+}
+
 func TestAdapterForwardsPutAndDelete(t *testing.T) {
 	ingester := newRecordingIngester()
-	ctx := identityContext(t, "account-a", "prod")
-	adapter := syncadapter.New(ingester)
-	adapter.RegisterCallbacks(ctx, domain.Callbacks{})
+	adapter, ctx, cluster, _ := newAdapter(t, ingester)
 
 	tests := []struct {
 		name string
@@ -82,7 +151,7 @@ func TestAdapterForwardsPutAndDelete(t *testing.T) {
 			name: "namespaced object in a named group",
 			id:   domain.KindName{Kind: &summaries, Namespace: "payments", Name: "deployment-api"},
 			want: hub.ObjectKey{
-				Cluster:   "account-a",
+				Cluster:   cluster,
 				Kind:      hub.Kind{Group: summaries.Group, Version: "v1beta1", Resource: summaries.Resource},
 				Namespace: "payments", Name: "deployment-api",
 			},
@@ -90,7 +159,7 @@ func TestAdapterForwardsPutAndDelete(t *testing.T) {
 		{
 			name: "cluster-scoped object in the core group",
 			id:   domain.KindName{Kind: &domain.Kind{Version: "v1", Resource: "nodes"}, Name: "node-1"},
-			want: hub.ObjectKey{Cluster: "account-a", Kind: hub.Kind{Version: "v1", Resource: "nodes"}, Name: "node-1"},
+			want: hub.ObjectKey{Cluster: cluster, Kind: hub.Kind{Version: "v1", Resource: "nodes"}, Name: "node-1"},
 		},
 	}
 	for _, tt := range tests {
@@ -113,9 +182,7 @@ func TestAdapterForwardsPutAndDelete(t *testing.T) {
 }
 
 func TestAdapterRejects(t *testing.T) {
-	ctx := identityContext(t, "account-a", "prod")
-	adapter := syncadapter.New(newRecordingIngester())
-	adapter.RegisterCallbacks(ctx, domain.Callbacks{})
+	adapter, ctx, _, _ := newAdapter(t, newRecordingIngester())
 	id := domain.KindName{Kind: &configMaps, Namespace: "default", Name: "demo"}
 	noKind := domain.KindName{Namespace: "default", Name: "demo"}
 
@@ -133,9 +200,8 @@ func TestAdapterRejects(t *testing.T) {
 }
 
 func TestAdapterDoesNotHandleVerifyAndPatchYet(t *testing.T) {
-	ctx := identityContext(t, "account-a", "prod")
-	adapter := syncadapter.New(newRecordingIngester()) // any ingester call but put and delete would panic
-	adapter.RegisterCallbacks(ctx, domain.Callbacks{})
+	// Any ingester call but put and delete would panic.
+	adapter, ctx, _, _ := newAdapter(t, newRecordingIngester())
 	id := domain.KindName{Kind: &configMaps, Namespace: "default", Name: "demo"}
 
 	if err := adapter.VerifyObject(ctx, id, "abc"); err != nil {
@@ -147,53 +213,77 @@ func TestAdapterDoesNotHandleVerifyAndPatchYet(t *testing.T) {
 }
 
 func TestAdapterIsRelatedToItsCluster(t *testing.T) {
-	adapter := syncadapter.New(newRecordingIngester())
-	adapter.RegisterCallbacks(identityContext(t, "account-a", "prod"), domain.Callbacks{})
-	if !adapter.IsRelated(t.Context(), domain.ClientIdentifier{Account: "account-a", Cluster: "prod"}) {
+	adapter, _, cluster, _ := newAdapter(t, newRecordingIngester())
+	if !adapter.IsRelated(t.Context(), domain.ClientIdentifier{Account: string(cluster), Cluster: "prod"}) {
 		t.Error("the adapter is not related to its own cluster")
 	}
-	if adapter.IsRelated(t.Context(), domain.ClientIdentifier{Account: "account-b", Cluster: "prod"}) {
+	if adapter.IsRelated(t.Context(), domain.ClientIdentifier{Account: "another", Cluster: "prod"}) {
 		t.Error("the adapter is related to another account")
 	}
+}
+
+func TestAdapterReportsItsConnection(t *testing.T) {
+	adapter, ctx, cluster, s := newAdapter(t, newRecordingIngester())
+	if err := adapter.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.cluster(t, cluster); !got.Connected || got.LastSeen.IsZero() {
+		t.Errorf("after Start = %+v, want connected and seen", got)
+	}
+	if err := adapter.Stop(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.cluster(t, cluster); got.Connected {
+		t.Errorf("after Stop = %+v, want not connected", got)
+	}
+}
+
+func TestAdapterOfAnUnregisteredClusterDoesNotStart(t *testing.T) {
+	s := newStores(t)
+	ctx := identityContext(t, "unregistered", "prod")
+	adapter := syncadapter.New(newRecordingIngester(), s.registry)
+	adapter.RegisterCallbacks(ctx, domain.Callbacks{})
+	if err := adapter.Start(ctx); err == nil {
+		t.Error("Start() succeeded for a cluster that is not registered")
+	}
+}
+
+// hubWith serves the real routes over the stores, with one hub adapter per connection.
+func hubWith(t *testing.T, s stores, ingester hub.Ingester) string {
+	t.Helper()
+	hubServer := httptest.NewServer(server.NewHandler(server.Options{
+		Credentials:    s.credentials,
+		Registry:       s.registry,
+		NewSyncAdapter: func() adapters.Adapter { return syncadapter.New(ingester, s.registry) },
+	}))
+	t.Cleanup(hubServer.Close)
+	return hubServer.URL
+}
+
+func dial(ctx context.Context, hubURL string, account hub.ClusterID, accessKey, name string) (net.Conn, error) {
+	headers := http.Header{
+		core.AccountHeader:     {string(account)},
+		core.AccessKeyHeader:   {accessKey},
+		core.ClusterNameHeader: {name},
+	}
+	url := "ws" + strings.TrimPrefix(hubURL, "http") + "/synchronizer"
+	conn, _, _, err := ws.Dialer{Header: ws.HandshakeHeaderHTTP(headers)}.Dial(ctx, url)
+	return conn, err
 }
 
 // Two member clusters connect through the real handler, each with the
 // synchronizer's own client core, and send an object with the same name.
 func TestTwoClustersStayApart(t *testing.T) {
-	db, err := sqlstore.OpenSQLite(filepath.Join(t.TempDir(), "hub.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
-	if err := sqlstore.Migrate(t.Context(), db); err != nil {
-		t.Fatal(err)
-	}
-	credentials := sqlstore.NewCredentialStore(db)
+	s := newStores(t)
 	ingester := newRecordingIngester()
-	hubServer := httptest.NewServer(server.NewHandler(server.Options{
-		Credentials:    credentials,
-		NewSyncAdapter: func() adapters.Adapter { return syncadapter.New(ingester) },
-	}))
-	t.Cleanup(hubServer.Close)
+	hubURL := hubWith(t, s, ingester)
 
 	id := domain.KindName{Kind: &configMaps, Namespace: "default", Name: "demo"}
 	sent := map[hub.ClusterID][]byte{}
-	for _, account := range []string{"account-a", "account-b"} {
-		accessKey, err := credentials.Issue(t.Context(), hub.ClusterID(account))
-		if err != nil {
-			t.Fatal(err)
-		}
-		ctx := identityContext(t, account, "prod")
-		newConn := func() (net.Conn, error) {
-			headers := http.Header{
-				core.AccountHeader:     {account},
-				core.AccessKeyHeader:   {accessKey},
-				core.ClusterNameHeader: {"prod"},
-			}
-			url := "ws" + strings.TrimPrefix(hubServer.URL, "http") + "/synchronizer"
-			conn, _, _, err := ws.Dialer{Header: ws.HandshakeHeaderHTTP(headers)}.Dial(ctx, url)
-			return conn, err
-		}
+	for _, name := range []string{"prod", "staging"} {
+		account, accessKey := s.register(t, name)
+		ctx := identityContext(t, account, name)
+		newConn := func() (net.Conn, error) { return dial(ctx, hubURL, account, accessKey, name) }
 		conn, err := newConn()
 		if err != nil {
 			t.Fatal(err)
@@ -206,25 +296,50 @@ func TestTwoClustersStayApart(t *testing.T) {
 		go func() { _ = client.Start(ctx) }()
 		t.Cleanup(func() { _ = client.Stop(ctx) })
 
-		object := []byte(`{"metadata":{"name":"demo","namespace":"default"},"data":{"from":"` + account + `"}}`)
+		object := []byte(`{"metadata":{"name":"demo","namespace":"default"},"data":{"from":"` + name + `"}}`)
 		if err := clientAdapter.TestCallPutOrPatch(ctx, id, nil, object); err != nil {
 			t.Fatal(err)
 		}
-		sent[hub.ClusterID(account)] = object
+		sent[account] = object
 	}
 
-	deadline := time.Now().Add(5 * time.Second)
 	for cluster, want := range sent {
 		key := hub.ObjectKey{Cluster: cluster, Kind: hub.Kind{Version: "v1", Resource: "configmaps"}, Namespace: "default", Name: "demo"}
-		for {
-			if got, ok := ingester.object(key); ok && bytes.Equal(got, want) {
-				break
-			}
-			if time.Now().After(deadline) {
-				got, _ := ingester.object(key)
-				t.Fatalf("ingester has %q for %s, want %q", got, cluster, want)
-			}
-			time.Sleep(10 * time.Millisecond)
+		eventually(t, "the object of "+string(cluster)+" reaches the ingester", func() bool {
+			got, ok := ingester.object(key)
+			return ok && bytes.Equal(got, want)
+		})
+		if !s.cluster(t, cluster).Connected {
+			t.Errorf("cluster %s is not connected", cluster)
 		}
 	}
+}
+
+func TestANewerConnectionReplacesTheOlder(t *testing.T) {
+	s := newStores(t)
+	hubURL := hubWith(t, s, newRecordingIngester())
+	account, accessKey := s.register(t, "prod")
+	connected := func() bool { return s.cluster(t, account).Connected }
+
+	first, err := dial(t.Context(), hubURL, account, accessKey, "prod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	eventually(t, "the cluster is connected", connected)
+
+	second, err := dial(t.Context(), hubURL, account, accessKey, "prod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = first.SetReadDeadline(time.Now().Add(waitTimeout))
+	if _, err := first.Read(make([]byte, 1)); err == nil || strings.Contains(err.Error(), "timeout") {
+		t.Errorf("read on the replaced connection: %v, want it closed by the hub", err)
+	}
+	if !connected() {
+		t.Error("the cluster is not connected after a newer connection replaced the older")
+	}
+
+	second.Close()
+	eventually(t, "the cluster is disconnected", func() bool { return !connected() })
 }

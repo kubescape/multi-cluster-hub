@@ -5,26 +5,35 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
+	"github.com/kubescape/go-logger"
+	"github.com/kubescape/go-logger/helpers"
 	"github.com/kubescape/multi-cluster-hub/internal/hub"
 	"github.com/kubescape/synchronizer/adapters"
 	"github.com/kubescape/synchronizer/domain"
 	"github.com/kubescape/synchronizer/utils"
 )
 
-// Adapter turns the messages of one sync connection into Ingester calls.
+// touchInterval limits how often a busy connection updates the cluster's last-seen time.
+const touchInterval = 10 * time.Second
+
+// Adapter turns the messages of one sync connection into Ingester calls and
+// reports the connection to the Registry.
 // The hub is read-only: it never sends an object to a member cluster.
 type Adapter struct {
 	ingester  hub.Ingester
+	registry  hub.Registry
 	client    domain.ClientIdentifier
 	callbacks domain.Callbacks
+	lastTouch time.Time
 }
 
 var _ adapters.Adapter = (*Adapter)(nil)
 
 // New returns the adapter for one connection.
-func New(ingester hub.Ingester) *Adapter {
-	return &Adapter{ingester: ingester}
+func New(ingester hub.Ingester, registry hub.Registry) *Adapter {
+	return &Adapter{ingester: ingester, registry: registry}
 }
 
 // RegisterCallbacks is called once, before Start, with the connection's context.
@@ -37,9 +46,35 @@ func (a *Adapter) Callbacks(context.Context) (domain.Callbacks, error) {
 	return a.callbacks, nil
 }
 
-func (a *Adapter) Start(context.Context) error { return nil }
+func (a *Adapter) cluster() hub.ClusterID {
+	return hub.ClusterID(a.client.Account)
+}
 
-func (a *Adapter) Stop(context.Context) error { return nil }
+// Start registers the connection. The registry closes the one it replaces.
+func (a *Adapter) Start(ctx context.Context) error {
+	closeConnection := utils.ConnectionCloserFromContext(ctx)
+	if closeConnection == nil {
+		closeConnection = func() {}
+	}
+	a.lastTouch = time.Now()
+	return a.registry.Connect(ctx, a.cluster(), a.client.ConnectionId, closeConnection)
+}
+
+func (a *Adapter) Stop(ctx context.Context) error {
+	return a.registry.Disconnect(ctx, a.cluster(), a.client.ConnectionId)
+}
+
+// heard records that the cluster sent a message.
+func (a *Adapter) heard(ctx context.Context) {
+	if time.Since(a.lastTouch) < touchInterval {
+		return
+	}
+	a.lastTouch = time.Now()
+	if err := a.registry.Touch(ctx, a.cluster()); err != nil {
+		logger.L().Warning("cannot record that a cluster was heard from",
+			helpers.String("account", a.client.Account), helpers.Error(err))
+	}
+}
 
 func (a *Adapter) IsRelated(_ context.Context, id domain.ClientIdentifier) bool {
 	return id.Account == a.client.Account && id.Cluster == a.client.Cluster
@@ -50,7 +85,7 @@ func (a *Adapter) key(id domain.KindName) (hub.ObjectKey, error) {
 		return hub.ObjectKey{}, fmt.Errorf("object %q has no kind", id.Name)
 	}
 	return hub.ObjectKey{
-		Cluster:   hub.ClusterID(a.client.Account),
+		Cluster:   a.cluster(),
 		Kind:      hub.Kind{Group: id.Kind.Group, Version: id.Kind.Version, Resource: id.Kind.Resource},
 		Namespace: id.Namespace,
 		Name:      id.Name,
@@ -58,6 +93,7 @@ func (a *Adapter) key(id domain.KindName) (hub.ObjectKey, error) {
 }
 
 func (a *Adapter) PutObject(ctx context.Context, id domain.KindName, _ string, object []byte) error {
+	a.heard(ctx)
 	key, err := a.key(id)
 	if err != nil {
 		return err
@@ -66,6 +102,7 @@ func (a *Adapter) PutObject(ctx context.Context, id domain.KindName, _ string, o
 }
 
 func (a *Adapter) DeleteObject(ctx context.Context, id domain.KindName) error {
+	a.heard(ctx)
 	key, err := a.key(id)
 	if err != nil {
 		return err
@@ -74,12 +111,14 @@ func (a *Adapter) DeleteObject(ctx context.Context, id domain.KindName) error {
 }
 
 // VerifyObject does not ask for missing or changed objects yet.
-func (a *Adapter) VerifyObject(context.Context, domain.KindName, string) error {
+func (a *Adapter) VerifyObject(ctx context.Context, _ domain.KindName, _ string) error {
+	a.heard(ctx)
 	return nil
 }
 
 // PatchObject does not apply patches yet.
-func (a *Adapter) PatchObject(context.Context, domain.KindName, string, []byte) error {
+func (a *Adapter) PatchObject(ctx context.Context, _ domain.KindName, _ string, _ []byte) error {
+	a.heard(ctx)
 	return nil
 }
 

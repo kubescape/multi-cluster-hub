@@ -46,21 +46,22 @@ func (a *recordingAdapter) Stop(ctx context.Context) error {
 	return a.MockAdapter.Stop(ctx)
 }
 
-// startHub serves the hub's routes with adapter behind real credentials for testAccount.
-func startHub(t *testing.T, adapter adapters.Adapter) (hubURL, accessKey string) {
+// startHub serves the hub's routes with adapter behind real stores.
+func startHub(t *testing.T, adapter adapters.Adapter) (hubURL string, s testStores) {
 	t.Helper()
-	store, _, accessKey := newCredentials(t)
+	s = newStores(t)
 	hub := httptest.NewServer(NewHandler(Options{
-		Credentials:    store,
+		Credentials:    s.credentials,
+		Registry:       s.registry,
 		NewSyncAdapter: func() adapters.Adapter { return adapter },
 	}))
 	t.Cleanup(hub.Close)
-	return hub.URL, accessKey
+	return hub.URL, s
 }
 
-func dialSync(ctx context.Context, hubURL, accessKey string) (net.Conn, error) {
+func dialSync(ctx context.Context, hubURL, account, accessKey string) (net.Conn, error) {
 	headers := http.Header{
-		core.AccountHeader:     {testAccount},
+		core.AccountHeader:     {account},
 		core.AccessKeyHeader:   {accessKey},
 		core.ClusterNameHeader: {"prod"},
 	}
@@ -83,11 +84,11 @@ func receive[T any](t *testing.T, ch <-chan T, what string) T {
 // The client side is the synchronizer's own client core with its mock adapter.
 func TestSyncObjectReachesTheAdapter(t *testing.T) {
 	serverAdapter := adapters.NewMockAdapter(false)
-	hubURL, accessKey := startHub(t, serverAdapter)
+	hubURL, s := startHub(t, serverAdapter)
 
 	ctx := context.WithValue(t.Context(), domain.ContextKeyClientIdentifier,
-		domain.ClientIdentifier{Account: testAccount, Cluster: "prod"})
-	newConn := func() (net.Conn, error) { return dialSync(ctx, hubURL, accessKey) }
+		domain.ClientIdentifier{Account: s.account, Cluster: "prod"})
+	newConn := func() (net.Conn, error) { return dialSync(ctx, hubURL, s.account, s.accessKey) }
 	conn, err := newConn()
 	if err != nil {
 		t.Fatal(err)
@@ -119,8 +120,8 @@ func TestSyncObjectReachesTheAdapter(t *testing.T) {
 }
 
 func TestSyncRejectsWrongCredentials(t *testing.T) {
-	hubURL, _ := startHub(t, adapters.NewMockAdapter(false))
-	_, err := dialSync(t.Context(), hubURL, "wrong")
+	hubURL, s := startHub(t, adapters.NewMockAdapter(false))
+	_, err := dialSync(t.Context(), hubURL, s.account, "wrong")
 	var status ws.StatusError
 	if !errors.As(err, &status) || int(status) != http.StatusUnauthorized {
 		t.Errorf("dial error = %v, want status %d", err, http.StatusUnauthorized)
@@ -130,15 +131,15 @@ func TestSyncRejectsWrongCredentials(t *testing.T) {
 func TestSyncConnectionLifecycle(t *testing.T) {
 	t.Run("the adapter gets the identity and can close the connection", func(t *testing.T) {
 		adapter := newRecordingAdapter()
-		hubURL, accessKey := startHub(t, adapter)
-		conn, err := dialSync(t.Context(), hubURL, accessKey)
+		hubURL, s := startHub(t, adapter)
+		conn, err := dialSync(t.Context(), hubURL, s.account, s.accessKey)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer conn.Close()
 
 		ctx := receive(t, adapter.started, "the adapter to start")
-		if id := utils.ClientIdentifierFromContext(ctx); id.Account != testAccount || id.Cluster != "prod" || id.ConnectionId == "" {
+		if id := utils.ClientIdentifierFromContext(ctx); id.Account != s.account || id.Cluster != "prod" || id.ConnectionId == "" {
 			t.Errorf("identity = %+v", id)
 		}
 		closeConnection := utils.ConnectionCloserFromContext(ctx)
@@ -156,8 +157,8 @@ func TestSyncConnectionLifecycle(t *testing.T) {
 
 	t.Run("a client that leaves stops the adapter", func(t *testing.T) {
 		adapter := newRecordingAdapter()
-		hubURL, accessKey := startHub(t, adapter)
-		conn, err := dialSync(t.Context(), hubURL, accessKey)
+		hubURL, s := startHub(t, adapter)
+		conn, err := dialSync(t.Context(), hubURL, s.account, s.accessKey)
 		if err != nil {
 			t.Fatal(err)
 		}

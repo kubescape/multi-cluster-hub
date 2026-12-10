@@ -54,6 +54,10 @@ func main() {
 	if err := sqlstore.Migrate(ctx, db); err != nil {
 		logger.L().Fatal("migrate database", helpers.Error(err))
 	}
+	registry, err := sqlstore.NewRegistry(ctx, db)
+	if err != nil {
+		logger.L().Fatal("load the cluster registry", helpers.Error(err))
+	}
 
 	listener, err := net.Listen("tcp", cfg.ListenAddress)
 	if err != nil {
@@ -63,7 +67,8 @@ func main() {
 	handler := server.NewHandler(server.Options{
 		ExternalAddress: cfg.ExternalAddress,
 		Credentials:     sqlstore.NewCredentialStore(db),
-		NewSyncAdapter:  func() adapters.Adapter { return syncadapter.New(discardIngester{}) },
+		Registry:        registry,
+		NewSyncAdapter:  func() adapters.Adapter { return syncadapter.New(discardIngester{}, registry) },
 	})
 	if err := server.Run(ctx, listener, handler); err != nil {
 		logger.L().Fatal("hub stopped", helpers.Error(err))

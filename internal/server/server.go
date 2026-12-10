@@ -22,6 +22,7 @@ const (
 type Options struct {
 	ExternalAddress string // may be empty
 	Credentials     hub.CredentialStore
+	Registry        hub.Registry
 	// NewSyncAdapter returns the adapter for one sync connection.
 	NewSyncAdapter func() adapters.Adapter
 }
@@ -32,7 +33,7 @@ func NewHandler(opts Options) http.Handler {
 		_, _ = w.Write([]byte("ok"))
 	})
 	mux.Handle("GET "+v3.ServiceDiscoveryPathV3, serviceDiscovery(opts.ExternalAddress))
-	mux.Handle("GET "+synchronizerPath, syncAuth(opts.Credentials, syncHandler(opts.NewSyncAdapter)))
+	mux.Handle("GET "+synchronizerPath, syncAuth(opts.Credentials, opts.Registry, syncHandler(opts.NewSyncAdapter)))
 	return mux
 }
 

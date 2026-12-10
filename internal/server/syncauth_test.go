@@ -13,10 +13,17 @@ import (
 	"github.com/kubescape/synchronizer/domain"
 )
 
-const testAccount = "11111111-2222-3333-4444-555555555555"
+// testStores are real stores on a fresh SQLite file, with the cluster "prod"
+// registered and an access key issued for it.
+type testStores struct {
+	credentials *sqlstore.CredentialStore
+	registry    *sqlstore.Registry
+	db          *sql.DB
+	account     string
+	accessKey   string
+}
 
-// newCredentials returns a credential store on a fresh SQLite file, and an access key for testAccount.
-func newCredentials(t *testing.T) (*sqlstore.CredentialStore, *sql.DB, string) {
+func newStores(t *testing.T) testStores {
 	t.Helper()
 	db, err := sqlstore.OpenSQLite(filepath.Join(t.TempDir(), "hub.db"))
 	if err != nil {
@@ -26,12 +33,20 @@ func newCredentials(t *testing.T) (*sqlstore.CredentialStore, *sql.DB, string) {
 	if err := sqlstore.Migrate(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
-	store := sqlstore.NewCredentialStore(db)
-	accessKey, err := store.Issue(t.Context(), testAccount)
+	registry, err := sqlstore.NewRegistry(t.Context(), db)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return store, db, accessKey
+	cluster, err := registry.Add(t.Context(), "prod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	credentials := sqlstore.NewCredentialStore(db)
+	accessKey, err := credentials.Issue(t.Context(), cluster.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return testStores{credentials: credentials, registry: registry, db: db, account: string(cluster.ID), accessKey: accessKey}
 }
 
 func syncRequest(account, accessKey, cluster string) *http.Request {
@@ -47,8 +62,16 @@ func syncRequest(account, accessKey, cluster string) *http.Request {
 }
 
 func TestSyncAuthRejects(t *testing.T) {
-	store, _, accessKey := newCredentials(t)
-	otherKey, err := store.Issue(t.Context(), "another-account")
+	s := newStores(t)
+	staging, err := s.registry.Add(t.Context(), "staging")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stagingKey, err := s.credentials.Issue(t.Context(), staging.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unregisteredKey, err := s.credentials.Issue(t.Context(), "unregistered")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,12 +79,14 @@ func TestSyncAuthRejects(t *testing.T) {
 		name    string
 		request *http.Request
 	}{
-		{"no account", syncRequest("", accessKey, "prod")},
-		{"no access key", syncRequest(testAccount, "", "prod")},
-		{"no cluster name", syncRequest(testAccount, accessKey, "")},
-		{"wrong access key", syncRequest(testAccount, "wrong", "prod")},
-		{"another cluster's access key", syncRequest(testAccount, otherKey, "prod")},
-		{"unknown account", syncRequest("unknown", accessKey, "prod")},
+		{"no account", syncRequest("", s.accessKey, "prod")},
+		{"no access key", syncRequest(s.account, "", "prod")},
+		{"no cluster name", syncRequest(s.account, s.accessKey, "")},
+		{"wrong access key", syncRequest(s.account, "wrong", "prod")},
+		{"another cluster's access key", syncRequest(s.account, stagingKey, "prod")},
+		{"unknown account", syncRequest("unknown", s.accessKey, "prod")},
+		{"another cluster's name", syncRequest(s.account, s.accessKey, "staging")},
+		{"a key for a cluster that is not registered", syncRequest("unregistered", unregisteredKey, "prod")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -69,7 +94,7 @@ func TestSyncAuthRejects(t *testing.T) {
 				t.Error("the request reached the sync endpoint")
 			})
 			rec := httptest.NewRecorder()
-			syncAuth(store, next).ServeHTTP(rec, tt.request)
+			syncAuth(s.credentials, s.registry, next).ServeHTTP(rec, tt.request)
 			if rec.Code != http.StatusUnauthorized {
 				t.Errorf("status = %d, want %d", rec.Code, http.StatusUnauthorized)
 			}
@@ -78,15 +103,15 @@ func TestSyncAuthRejects(t *testing.T) {
 }
 
 func TestSyncAuthAdmitsWithAnIdentity(t *testing.T) {
-	store, _, accessKey := newCredentials(t)
+	s := newStores(t)
 	var seen []domain.ClientIdentifier
-	handler := syncAuth(store, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+	handler := syncAuth(s.credentials, s.registry, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		id, _ := r.Context().Value(domain.ContextKeyClientIdentifier).(domain.ClientIdentifier)
 		seen = append(seen, id)
 	}))
 
 	for range 2 {
-		r := syncRequest(testAccount, accessKey, "prod")
+		r := syncRequest(s.account, s.accessKey, "prod")
 		r.Header.Set(core.VersionHeader, "v0.0.196")
 		r.Header.Set(core.HelmVersionHeader, "1.42.2")
 		rec := httptest.NewRecorder()
@@ -100,7 +125,7 @@ func TestSyncAuthAdmitsWithAnIdentity(t *testing.T) {
 		t.Fatalf("the sync endpoint saw %d requests, want 2", len(seen))
 	}
 	id := seen[0]
-	if id.Account != testAccount || id.Cluster != "prod" || id.SyncVersion != "v0.0.196" || id.HelmVersion != "1.42.2" {
+	if id.Account != s.account || id.Cluster != "prod" || id.SyncVersion != "v0.0.196" || id.HelmVersion != "1.42.2" {
 		t.Errorf("identity = %+v", id)
 	}
 	if id.ConnectionId == "" || id.ConnectionTime.IsZero() {
@@ -113,19 +138,20 @@ func TestSyncAuthAdmitsWithAnIdentity(t *testing.T) {
 
 // A 401 makes the synchronizer client give up, so a broken store must not look like one.
 func TestSyncAuthStoreFailureIsNotUnauthorized(t *testing.T) {
-	store, db, accessKey := newCredentials(t)
-	db.Close()
+	s := newStores(t)
+	s.db.Close()
 	rec := httptest.NewRecorder()
-	syncAuth(store, http.NotFoundHandler()).ServeHTTP(rec, syncRequest(testAccount, accessKey, "prod"))
+	syncAuth(s.credentials, s.registry, http.NotFoundHandler()).ServeHTTP(rec, syncRequest(s.account, s.accessKey, "prod"))
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusServiceUnavailable)
 	}
 }
 
 func TestSyncRouteIsProtected(t *testing.T) {
-	store, _, accessKey := newCredentials(t)
+	s := newStores(t)
 	handler := NewHandler(Options{
-		Credentials:    store,
+		Credentials:    s.credentials,
+		Registry:       s.registry,
 		NewSyncAdapter: func() adapters.Adapter { return adapters.NewMockAdapter(false) },
 	})
 
@@ -137,7 +163,7 @@ func TestSyncRouteIsProtected(t *testing.T) {
 
 	// The recorder cannot become a websocket, so an admitted request still ends in an error.
 	rec = httptest.NewRecorder()
-	handler.ServeHTTP(rec, syncRequest(testAccount, accessKey, "prod"))
+	handler.ServeHTTP(rec, syncRequest(s.account, s.accessKey, "prod"))
 	if rec.Code == http.StatusUnauthorized {
 		t.Error("valid credentials were rejected")
 	}
