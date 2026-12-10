@@ -15,20 +15,23 @@ import (
 // syncHandler serves the websocket of one member cluster until the connection ends,
 // with an adapter of its own. It is a port of synchronizationHandler in the
 // synchronizer's cmd/server, which is not exported. It must run behind syncAuth,
-// which provides the client identity.
-func syncHandler(newAdapter func() adapters.Adapter) http.Handler {
+// which provides the client identity. With messages set, the debug mode is on.
+func syncHandler(newAdapter func() adapters.Adapter, messages *messageLog) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, _, _, err := ws.UpgradeHTTP(r, w)
 		if err != nil {
 			logger.L().Warning("cannot upgrade the sync connection", helpers.Error(err))
 			return
 		}
+		id := utils.ClientIdentifierFromContext(r.Context())
+		if messages != nil {
+			conn = messages.tap(conn, id)
+		}
 		defer conn.Close()
 
 		// The adapter ends this connection through the closer, for example when a newer one replaces it.
 		var closeOnce sync.Once
 		ctx := utils.ContextWithConnectionCloser(r.Context(), func() { closeOnce.Do(func() { _ = conn.Close() }) })
-		id := utils.ClientIdentifierFromContext(ctx)
 		details := []helpers.IDetails{
 			helpers.String("account", id.Account),
 			helpers.String("cluster", id.Cluster),

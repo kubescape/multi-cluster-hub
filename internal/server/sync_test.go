@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -49,11 +50,17 @@ func (a *recordingAdapter) Stop(ctx context.Context) error {
 // startHub serves the hub's routes with adapter behind real stores.
 func startHub(t *testing.T, adapter adapters.Adapter) (hubURL string, s testStores) {
 	t.Helper()
+	return startHubWithMessageLog(t, adapter, nil)
+}
+
+func startHubWithMessageLog(t *testing.T, adapter adapters.Adapter, messageLog io.Writer) (hubURL string, s testStores) {
+	t.Helper()
 	s = newStores(t)
 	hub := httptest.NewServer(NewHandler(Options{
 		Credentials:    s.credentials,
 		Registry:       s.registry,
 		NewSyncAdapter: func() adapters.Adapter { return adapter },
+		SyncMessageLog: messageLog,
 	}))
 	t.Cleanup(hub.Close)
 	return hub.URL, s
@@ -81,11 +88,9 @@ func receive[T any](t *testing.T, ch <-chan T, what string) T {
 	}
 }
 
-// The client side is the synchronizer's own client core with its mock adapter.
-func TestSyncObjectReachesTheAdapter(t *testing.T) {
-	serverAdapter := adapters.NewMockAdapter(false)
-	hubURL, s := startHub(t, serverAdapter)
-
+// startMockClient connects the synchronizer's own client core, with its mock adapter, to the hub.
+func startMockClient(t *testing.T, hubURL string, s testStores) (context.Context, *adapters.MockAdapter) {
+	t.Helper()
 	ctx := context.WithValue(t.Context(), domain.ContextKeyClientIdentifier,
 		domain.ClientIdentifier{Account: s.account, Cluster: "prod"})
 	newConn := func() (net.Conn, error) { return dialSync(ctx, hubURL, s.account, s.accessKey) }
@@ -100,16 +105,25 @@ func TestSyncObjectReachesTheAdapter(t *testing.T) {
 	}
 	go func() { _ = client.Start(ctx) }()
 	t.Cleanup(func() { _ = client.Stop(ctx) })
+	return ctx, clientAdapter
+}
 
-	id := domain.KindName{Kind: &domain.Kind{Version: "v1", Resource: "configmaps"}, Namespace: "default", Name: "demo"}
-	object := []byte(`{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"demo","namespace":"default","resourceVersion":"1"},"data":{"k":"v1"}}`)
-	if err := clientAdapter.TestCallVerifyObject(ctx, id, object); err != nil {
+var (
+	demoID     = domain.KindName{Kind: &domain.Kind{Version: "v1", Resource: "configmaps"}, Namespace: "default", Name: "demo"}
+	demoObject = []byte(`{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"demo","namespace":"default","resourceVersion":"1"},"data":{"k":"v1"}}`)
+)
+
+func TestSyncObjectReachesTheAdapter(t *testing.T) {
+	serverAdapter := adapters.NewMockAdapter(false)
+	hubURL, s := startHub(t, serverAdapter)
+	ctx, clientAdapter := startMockClient(t, hubURL, s)
+	if err := clientAdapter.TestCallVerifyObject(ctx, demoID, demoObject); err != nil {
 		t.Fatal(err)
 	}
 
 	deadline := time.Now().Add(waitTimeout)
 	for {
-		if got, ok := serverAdapter.LoadResource(id.String()); ok && bytes.Equal(got, object) {
+		if got, ok := serverAdapter.LoadResource(demoID.String()); ok && bytes.Equal(got, demoObject) {
 			return
 		}
 		if time.Now().After(deadline) {

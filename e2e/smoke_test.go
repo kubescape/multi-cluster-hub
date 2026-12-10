@@ -20,6 +20,7 @@ var (
 	chart          = flag.String("chart", "../../helm-charts/charts/kubescape-operator", "path of the kubescape-operator chart to install")
 	hubHost        = flag.String("hub-host", "", "local address the cluster reaches this machine at (default: the address this machine uses towards other hosts)")
 	connectTimeout = flag.Duration("connect-timeout", 6*time.Minute, "how long the member cluster may take to connect")
+	syncDebugLog   = flag.String("sync-debug-log", "", "file the hub appends every sync message to (default: the debug mode is off)")
 )
 
 const (
@@ -103,13 +104,19 @@ func startHub(t *testing.T, host string) string {
 	listener.Close()
 	hubURL := "http://" + address
 
-	config, err := json.Marshal(map[string]string{
+	settings := map[string]string{
 		"listenAddress":   address,
 		"externalAddress": hubURL,
 		"databasePath":    filepath.Join(dir, "hub.db"),
 		"logLevel":        "info",
 		"loggerName":      "zap",
-	})
+	}
+	if *syncDebugLog != "" {
+		if settings["syncDebugLogPath"], err = filepath.Abs(*syncDebugLog); err != nil {
+			t.Fatal(err)
+		}
+	}
+	config, err := json.Marshal(settings)
 	if err != nil {
 		t.Fatal(err)
 	}

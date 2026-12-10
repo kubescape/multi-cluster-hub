@@ -17,8 +17,8 @@ func TestLoad(t *testing.T) {
 		{name: "defaults", content: `{}`, want: defaults},
 		{
 			name:    "overrides",
-			content: `{"listenAddress": "127.0.0.1:9000", "externalAddress": "hub.example.com", "databasePath": "hub.db", "logLevel": "debug", "loggerName": "pretty"}`,
-			want:    Config{ListenAddress: "127.0.0.1:9000", ExternalAddress: "hub.example.com", DatabasePath: "hub.db", LogLevel: "debug", LoggerName: "pretty"},
+			content: `{"listenAddress": "127.0.0.1:9000", "externalAddress": "hub.example.com", "databasePath": "hub.db", "logLevel": "debug", "loggerName": "pretty", "syncDebugLogPath": "sync.log"}`,
+			want:    Config{ListenAddress: "127.0.0.1:9000", ExternalAddress: "hub.example.com", DatabasePath: "hub.db", LogLevel: "debug", LoggerName: "pretty", SyncDebugLogPath: "sync.log"},
 		},
 		{name: "missing port", content: `{"listenAddress": "localhost"}`, wantErr: true},
 		{name: "empty database path", content: `{"databasePath": ""}`, wantErr: true},

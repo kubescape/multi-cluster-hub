@@ -4,6 +4,7 @@ package server
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"time"
@@ -26,15 +27,22 @@ type Options struct {
 	Registry    hub.Registry
 	// NewSyncAdapter returns the adapter for one sync connection.
 	NewSyncAdapter func() adapters.Adapter
+	// SyncMessageLog turns the debug mode on: it gets one JSON line for every
+	// sync message the hub receives and sends.
+	SyncMessageLog io.Writer
 }
 
 func NewHandler(opts Options) http.Handler {
+	var messages *messageLog
+	if opts.SyncMessageLog != nil {
+		messages = &messageLog{out: opts.SyncMessageLog}
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("ok"))
 	})
 	mux.Handle("GET "+v3.ServiceDiscoveryPathV3, serviceDiscovery(opts.Settings))
-	mux.Handle("GET "+synchronizerPath, syncAuth(opts.Credentials, opts.Registry, syncHandler(opts.NewSyncAdapter)))
+	mux.Handle("GET "+synchronizerPath, syncAuth(opts.Credentials, opts.Registry, syncHandler(opts.NewSyncAdapter, messages)))
 	mux.Handle("GET /api/v1/settings", getSettings(opts.Settings))
 	mux.Handle("PUT /api/v1/settings", updateSettings(opts.Settings))
 	mux.Handle("GET /api/v1/clusters", listClusters(opts.Registry))

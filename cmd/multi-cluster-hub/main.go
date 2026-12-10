@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"flag"
+	"io"
 	"net"
 	"os"
 	"os/signal"
@@ -63,12 +64,24 @@ func main() {
 	if err != nil {
 		logger.L().Fatal("listen", helpers.Error(err))
 	}
+	var syncMessageLog io.Writer
+	if cfg.SyncDebugLogPath != "" {
+		// The file holds objects of the member clusters, so only the hub's user may read it.
+		file, err := os.OpenFile(cfg.SyncDebugLogPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+		if err != nil {
+			logger.L().Fatal("open the sync debug log", helpers.Error(err))
+		}
+		defer file.Close()
+		syncMessageLog = file
+		logger.L().Warning("debug mode: every sync message is written to a file", helpers.String("path", cfg.SyncDebugLogPath))
+	}
 	logger.L().Info("hub started", helpers.String("address", listener.Addr().String()))
 	handler := server.NewHandler(server.Options{
 		Settings:       sqlstore.NewSettings(db, cfg.ExternalAddress),
 		Credentials:    sqlstore.NewCredentialStore(db),
 		Registry:       registry,
 		NewSyncAdapter: func() adapters.Adapter { return syncadapter.New(discardIngester{}, registry) },
+		SyncMessageLog: syncMessageLog,
 	})
 	if err := server.Run(ctx, listener, handler); err != nil {
 		logger.L().Fatal("hub stopped", helpers.Error(err))

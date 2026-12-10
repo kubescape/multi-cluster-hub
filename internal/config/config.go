@@ -32,6 +32,9 @@ type Config struct {
 	DatabasePath string `json:"databasePath"`
 	LogLevel     string `json:"logLevel"`
 	LoggerName   string `json:"loggerName"`
+	// SyncDebugLogPath turns the debug mode on: the hub appends every sync message
+	// it receives and sends to this file. Empty means off.
+	SyncDebugLogPath string `json:"syncDebugLogPath"`
 }
 
 func Load(path string) (Config, error) {

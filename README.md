@@ -25,6 +25,11 @@ The static configuration comes from a JSON file. The default path is
 is a sample. Environment variables are only for local tweaks: `KS_LOGGER_NAME`
 and `KS_LOGGER_LEVEL` override the log settings of the file.
 
+For debugging, set `syncDebugLogPath` in the config file. The hub then appends
+every synchronizer message it receives and sends to that file, one JSON line
+each. The file holds objects of the member clusters and has no size limit, so
+this mode is off by default.
+
 ## Behind a path prefix
 
 The hub can be published under a path of a shared host, for example
@@ -50,7 +55,8 @@ It starts the hub on this machine and adds a cluster. It then runs the Helm
 command the hub returns, with the chart of a `helm-charts` checkout next to
 this repository. It waits until the cluster shows as Connected, and uninstalls
 the release. It refuses to run when the cluster already has a `kubescape`
-release. The flags `-chart`, `-hub-host` and `-connect-timeout` go after `./e2e`.
+release. The flags `-chart`, `-hub-host`, `-connect-timeout` and
+`-sync-debug-log` go after `./e2e`.
 
 ## Branches and pipeline
 
