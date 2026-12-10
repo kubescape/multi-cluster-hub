@@ -65,10 +65,10 @@ func main() {
 	}
 	logger.L().Info("hub started", helpers.String("address", listener.Addr().String()))
 	handler := server.NewHandler(server.Options{
-		ExternalAddress: cfg.ExternalAddress,
-		Credentials:     sqlstore.NewCredentialStore(db),
-		Registry:        registry,
-		NewSyncAdapter:  func() adapters.Adapter { return syncadapter.New(discardIngester{}, registry) },
+		Settings:       sqlstore.NewSettings(db, cfg.ExternalAddress),
+		Credentials:    sqlstore.NewCredentialStore(db),
+		Registry:       registry,
+		NewSyncAdapter: func() adapters.Adapter { return syncadapter.New(discardIngester{}, registry) },
 	})
 	if err := server.Run(ctx, listener, handler); err != nil {
 		logger.L().Fatal("hub stopped", helpers.Error(err))

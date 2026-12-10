@@ -20,9 +20,9 @@ const (
 
 // Options holds what the routes need.
 type Options struct {
-	ExternalAddress string // may be empty
-	Credentials     hub.CredentialStore
-	Registry        hub.Registry
+	Settings    Settings
+	Credentials hub.CredentialStore
+	Registry    hub.Registry
 	// NewSyncAdapter returns the adapter for one sync connection.
 	NewSyncAdapter func() adapters.Adapter
 }
@@ -32,8 +32,10 @@ func NewHandler(opts Options) http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("ok"))
 	})
-	mux.Handle("GET "+v3.ServiceDiscoveryPathV3, serviceDiscovery(opts.ExternalAddress))
+	mux.Handle("GET "+v3.ServiceDiscoveryPathV3, serviceDiscovery(opts.Settings))
 	mux.Handle("GET "+synchronizerPath, syncAuth(opts.Credentials, opts.Registry, syncHandler(opts.NewSyncAdapter)))
+	mux.Handle("GET /api/v1/settings", getSettings(opts.Settings))
+	mux.Handle("PUT /api/v1/settings", updateSettings(opts.Settings))
 	return mux
 }
 
