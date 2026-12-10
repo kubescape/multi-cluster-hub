@@ -76,8 +76,18 @@ body {
   font-weight: 500;
 }
 
-.sidebar-footer {
+.sidebar-links {
   margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  font-size: 12.5px;
+}
+.sidebar-links a { color: var(--sidebar-text); text-decoration: none; }
+.sidebar-links a:hover { color: #fff; text-decoration: underline; }
+
+.sidebar-footer {
   padding: 14px 16px;
   font-size: 11px;
   color: #8d87b5;
@@ -91,6 +101,30 @@ body {
 /* ---------- content / pages ---------- */
 
 .content { flex: 1; padding: 24px 32px; max-width: 1200px; }
+
+.toolbar {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.toolbar .btn { font-size: 13px; padding: 6px 10px; }
+.toolbar label.on { color: var(--ok); font-weight: 600; }
+.toolbar select {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text);
+  padding: 6px 8px;
+  margin-left: 4px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #fff;
+}
+.invisible { visibility: hidden; }
 
 .page-header {
   display: flex;
@@ -148,6 +182,12 @@ tr.clickable:hover { background: #f4f2fc; }
   margin-left: 6px;
   font-weight: 500;
 }
+.badge-sample {
+  background: var(--bad);
+  color: #fff;
+  margin-left: 8px;
+  vertical-align: middle;
+}
 
 /* severity count pills */
 .sev {
@@ -196,6 +236,7 @@ tr.clickable:hover { background: #f4f2fc; }
   padding: 2px 4px;
 }
 .btn-link:hover { text-decoration: underline; }
+.btn-link:disabled { color: var(--muted); cursor: not-allowed; text-decoration: none; }
 
 /* ---------- cards ---------- */
 
@@ -274,6 +315,7 @@ tr.clickable:hover { background: #f4f2fc; }
   width: 320px;
 }
 .saved-note { font-size: 12.5px; color: var(--ok); }
+.form-error { font-size: 13px; color: var(--bad); }
 
 .token-box {
   display: block;
@@ -411,7 +453,7 @@ tr.clickable:hover { background: #f4f2fc; }
   font-size: 13px;
   margin: 6px 0;
 }
-.cred-row span { color: var(--muted); width: 70px; flex-shrink: 0; }
+.cred-row span { color: var(--muted); width: 80px; flex-shrink: 0; }
 .cred-row code {
   background: #f4f3fa;
   padding: 3px 7px;

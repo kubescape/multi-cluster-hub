@@ -10,6 +10,7 @@ import (
 
 	v3 "github.com/kubescape/backend/pkg/servicediscovery/v3"
 	"github.com/kubescape/multi-cluster-hub/internal/hub"
+	"github.com/kubescape/multi-cluster-hub/ui"
 	"github.com/kubescape/synchronizer/adapters"
 )
 
@@ -38,6 +39,7 @@ func NewHandler(opts Options) http.Handler {
 	mux.Handle("PUT /api/v1/settings", updateSettings(opts.Settings))
 	mux.Handle("GET /api/v1/clusters", listClusters(opts.Registry))
 	mux.Handle("POST /api/v1/clusters", addCluster(opts.Registry, opts.Credentials, opts.Settings))
+	mux.Handle("GET /", http.FileServerFS(ui.Files))
 	return mux
 }
 

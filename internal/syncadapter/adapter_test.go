@@ -447,12 +447,14 @@ func TestHubBehindAPathPrefix(t *testing.T) {
 	defer conn.Close()
 	eventually(t, "the cluster is connected", func() bool { return s.cluster(t, account).Connected })
 
-	response, err := http.Get(gateway.URL + "/ks-multi-hub/api/v1/clusters")
-	if err != nil {
-		t.Fatal(err)
-	}
-	response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		t.Errorf("the API under the prefix: status %d", response.StatusCode)
+	for _, path := range []string{"/ks-multi-hub/api/v1/clusters", "/ks-multi-hub/", "/ks-multi-hub/js/app.js"} {
+		response, err := http.Get(gateway.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		if response.StatusCode != http.StatusOK {
+			t.Errorf("%s: status %d", path, response.StatusCode)
+		}
 	}
 }

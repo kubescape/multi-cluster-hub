@@ -1,5 +1,5 @@
-/* Kubescape Hub — mock data store.
- * Shaped like a future REST API would return. All state is in-memory only.
+/* Kubescape Hub — sample data for the pages that do not use the hub API yet.
+ * All state is in-memory only.
  */
 
 /* Helpers to make timestamps look fresh whenever the page is opened. */
@@ -135,40 +135,7 @@ var MockStore = {
     return MOCK.clusters.filter(function (c) { return c.id === id; })[0] || null;
   },
 
-  removeCluster: function (id, purgeData) {
-    MOCK.clusters = MOCK.clusters.filter(function (c) { return c.id !== id; });
-    if (purgeData) {
-      MOCK.vulnWorkloads = MOCK.vulnWorkloads.filter(function (w) { return w.cluster !== id; });
-      MOCK.compliance = MOCK.compliance.filter(function (c) { return c.cluster !== id; });
-    }
-  },
-
-  addCluster: function (name) {
-    var cluster = {
-      id: name,
-      name: name,
-      status: "Disconnected", // pending first sync
-      lastSeen: null,
-      dataAsOf: null,
-      objectCount: 0,
-      syncedKinds: []
-    };
-    MOCK.clusters.push(cluster);
-    return cluster;
-  },
-
-  /* Placeholder credential generation (a real hub would mint these server-side). */
-  generateCredentials: function (clusterName) {
-    var rand = Math.random().toString(16).slice(2, 10);
-    return {
-      clientId: "hub-client-" + clusterName,
-      token: "kshub_" + rand + "-xxxx-xxxx-xxxx-placeholder"
-    };
-  },
-
   getSettings: function () { return MOCK.settings; },
-
-  setExternalAddress: function (addr) { MOCK.settings.externalAddress = addr; },
 
   getVulnWorkloads: function () { return MOCK.vulnWorkloads; },
 
@@ -187,14 +154,5 @@ var MockStore = {
   getWorkloadComplianceScore: function (name, cluster) {
     var m = MOCK.workloadCompliance[name];
     return m && m[cluster] !== undefined ? m[cluster] : null;
-  },
-
-  /* Most recent dataAsOf across connected clusters — shown in page headers. */
-  latestDataAsOf: function () {
-    var latest = null;
-    MOCK.clusters.forEach(function (c) {
-      if (c.dataAsOf && (!latest || c.dataAsOf > latest)) latest = c.dataAsOf;
-    });
-    return latest;
   }
 };

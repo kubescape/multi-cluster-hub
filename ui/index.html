@@ -32,6 +32,11 @@
     <a href="#/settings" data-nav="settings">Settings</a>
   </nav>
 
+  <div class="sidebar-links">
+    <a href="https://github.com/kubescape/kubescape" target="_blank" rel="noopener noreferrer">Kubescape on GitHub &#8599;</a>
+    <a href="https://kubescape.io/docs/" target="_blank" rel="noopener noreferrer">Kubescape docs &#8599;</a>
+  </div>
+
   <div class="sidebar-footer">
     <span class="dot dot-ok"></span> hub: read-only view<br>
     single tenant &middot; latest state only
@@ -39,6 +44,20 @@
 </aside>
 
 <main class="content">
+
+  <div class="toolbar" id="toolbar">
+    <button class="btn" id="refresh-now" title="Load the data of this page again">&#8635; Refresh</button>
+    <label id="refresh-label">Auto refresh
+      <select id="refresh-interval">
+        <option value="0">Off</option>
+        <option value="5">5s</option>
+        <option value="10">10s</option>
+        <option value="30">30s</option>
+        <option value="60">1m</option>
+        <option value="300">5m</option>
+      </select>
+    </label>
+  </div>
 
   <!-- ===================== Clusters ===================== -->
   <section id="page-clusters" class="page">
@@ -69,7 +88,7 @@
   <section id="page-vulnerabilities" class="page hidden">
     <header class="page-header">
       <div>
-        <h1>Vulnerabilities</h1>
+        <h1>Vulnerabilities <span class="badge badge-sample" title="Invented data. This page does not use the hub API yet.">sample data</span></h1>
         <p class="data-asof" id="vuln-asof"></p>
       </div>
     </header>
@@ -101,7 +120,7 @@
   <section id="page-compliance" class="page hidden">
     <header class="page-header">
       <div>
-        <h1>Compliance</h1>
+        <h1>Compliance <span class="badge badge-sample" title="Invented data. This page does not use the hub API yet.">sample data</span></h1>
         <p class="data-asof" id="compliance-asof"></p>
       </div>
     </header>
@@ -113,7 +132,7 @@
   <section id="page-workloads" class="page hidden">
     <header class="page-header">
       <div>
-        <h1>Workload detail</h1>
+        <h1>Workload detail <span class="badge badge-sample" title="Invented data. This page does not use the hub API yet.">sample data</span></h1>
         <p class="data-asof" id="workload-asof"></p>
       </div>
     </header>
@@ -137,7 +156,7 @@
   <section id="page-api" class="page hidden">
     <header class="page-header">
       <div>
-        <h1>REST API</h1>
+        <h1>REST API <span class="badge badge-sample" title="Invented data. This page does not use the hub API yet.">sample data</span></h1>
         <p class="data-asof" id="api-asof"></p>
       </div>
       <div class="header-actions">
@@ -163,20 +182,21 @@
 
     <div class="panel">
       <h2>Hub external address</h2>
-      <p class="hint">DNS name or IP that member clusters use to reach this hub.
-        Seeded from <code id="settings-addr-source"></code>, stored in the hub DB,
-        and embedded in the <em>Add cluster</em> Helm command.</p>
+      <p class="hint">Address that member clusters use to reach this hub: a host
+        with an optional scheme, port and path prefix. It goes into the
+        <em>Add cluster</em> Helm command. <span id="settings-addr-source"></span></p>
       <form id="settings-form" class="settings-form">
-        <input type="text" id="settings-address" placeholder="hub.example.com:443">
+        <input type="text" id="settings-address" placeholder="https://hub.example.com">
         <button class="btn btn-primary" type="submit">Save</button>
-        <span id="settings-saved" class="saved-note hidden">Saved (in-memory)</span>
+        <span id="settings-saved" class="saved-note hidden">Saved</span>
       </form>
+      <p class="form-error hidden" id="settings-error"></p>
     </div>
 
     <div class="panel">
       <h2>API token</h2>
-      <p class="hint">Read-only token for the future hub REST API (placeholder).</p>
-      <code class="token-box" id="settings-token"></code>
+      <p class="hint">Token that protects the UI and the REST API.</p>
+      <code class="token-box" id="settings-token">Not available yet</code>
     </div>
   </section>
 
@@ -186,13 +206,14 @@
 <div class="modal-backdrop hidden" id="modal-add">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-add-title">
     <h2 id="modal-add-title">Add cluster</h2>
+    <p class="form-error hidden" id="add-error"></p>
 
     <!-- step 0: hub address missing -->
     <div id="add-step-address" class="hidden">
       <p>The hub external address is not set. Member clusters need it to reach
          the hub — enter it first (you can change it later in Settings).</p>
       <label class="modal-label">Hub external address
-        <input type="text" id="add-address-input" placeholder="hub.example.com:443">
+        <input type="text" id="add-address-input" placeholder="https://hub.example.com">
       </label>
       <div class="modal-actions">
         <button class="btn" data-close-modal>Cancel</button>
@@ -214,10 +235,10 @@
     <!-- step 2: credentials + helm command -->
     <div id="add-step-creds" class="hidden">
       <p>Credentials generated for <strong id="add-creds-name"></strong>.
-         Run this on the member cluster to install the synchronizer and start
-         streaming Kubescape data to the hub:</p>
-      <div class="cred-row"><span>Client ID</span><code id="add-cred-clientid"></code></div>
-      <div class="cred-row"><span>Token</span><code id="add-cred-token"></code></div>
+         The access key is shown only this once. Run this on the member cluster
+         to install the synchronizer and start streaming Kubescape data to the hub:</p>
+      <div class="cred-row"><span>Account</span><code id="add-cred-account"></code></div>
+      <div class="cred-row"><span>Access key</span><code id="add-cred-key"></code></div>
       <pre class="helm-cmd" id="add-helm-cmd"></pre>
       <div class="modal-actions">
         <button class="btn" id="add-copy-cmd">Copy command</button>

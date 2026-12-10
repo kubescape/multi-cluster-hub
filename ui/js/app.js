@@ -1,4 +1,5 @@
-/* Kubescape Hub mockup — app logic. Vanilla JS, hash-based routing, works from file://. */
+/* Kubescape Hub UI — app logic. Vanilla JS, hash-based routing.
+ * Clusters and Settings use the hub API. The other pages still show sample data. */
 
 /* ============ small utils ============ */
 
@@ -41,7 +42,7 @@ function sevPill(cls, n) {
 }
 
 function statusBadge(status) {
-  return '<span class="badge badge-' + status.toLowerCase() + '">' + esc(status) + "</span>";
+  return '<span class="badge badge-' + esc(status.toLowerCase()) + '">' + esc(status) + "</span>";
 }
 
 function staleBadge(iso) {
@@ -67,11 +68,44 @@ function copyFallback(text) {
   document.body.removeChild(ta);
 }
 
-function setAsOf(elId) {
-  var latest = MockStore.latestDataAsOf();
+/* Shows the newest dataAsOf of the clusters. Sample-data pages pass no clusters. */
+function setAsOf(elId, clusters) {
+  var latest = null;
+  (clusters || MockStore.getClusters()).forEach(function (c) {
+    if (c.dataAsOf && (!latest || c.dataAsOf > latest)) latest = c.dataAsOf;
+  });
   $("#" + elId).innerHTML = latest
     ? "data as of " + esc(fmtTime(latest)) + " (" + esc(fmtAgo(latest)) + ")" + staleBadge(latest)
     : "no data received yet";
+}
+
+function showError(sel, message) {
+  var el = $(sel);
+  el.textContent = message;
+  el.classList.toggle("hidden", !message);
+}
+
+/* ============ hub API ============ */
+
+/* Paths are relative, so the UI also works when the hub is under a path prefix. */
+function api(method, path, body) {
+  var options = { method: method, headers: {} };
+  if (body !== undefined) {
+    options.headers["Content-Type"] = "application/json";
+    options.body = JSON.stringify(body);
+  }
+  return fetch(path, options).then(function (response) {
+    return response.text().then(function (text) {
+      var data = null;
+      try { data = JSON.parse(text); } catch (e) { /* an error page of a gateway */ }
+      if (!response.ok) {
+        throw new Error(data && data.error ? data.error : "the hub answered " + response.status);
+      }
+      return data;
+    });
+  }, function () {
+    throw new Error("cannot reach the hub");
+  });
 }
 
 /* ============ routing ============ */
@@ -84,6 +118,8 @@ var routes = {
   settings: renderSettings
 };
 
+var currentPage = null;
+
 function route() {
   var hash = location.hash || "#/clusters";
   hash = hash.replace(/%2F/gi, "/"); // tolerate proxies that encode slashes
@@ -91,6 +127,8 @@ function route() {
   var page = routes[parts[0]] ? parts[0] : "clusters";
   var arg = parts[1] ? decodeURIComponent(parts[1]) : null;
 
+  currentPage = page;
+  $("#toolbar").classList.toggle("invisible", !refreshers[page]);
   $all(".page").forEach(function (p) { p.classList.add("hidden"); });
   $("#page-" + page).classList.remove("hidden");
 
@@ -101,11 +139,54 @@ function route() {
   routes[page](arg);
 }
 
+/* ============ refresh ============ */
+
+/* How each page that uses the hub API loads its data again. Sample-data pages have none. */
+var refreshers = {
+  clusters: renderClusters,
+  settings: loadSettingsAsOf // not the form: a refresh must not undo what the user types
+};
+
+var refreshKey = "kubescape-hub.refreshSeconds";
+var refreshTimer = null;
+
+function refreshPage() {
+  if (refreshers[currentPage]) refreshers[currentPage]();
+}
+
+function setAutoRefresh(seconds) {
+  clearInterval(refreshTimer);
+  refreshTimer = seconds > 0 ? setInterval(refreshPage, seconds * 1000) : null;
+  $("#refresh-label").classList.toggle("on", seconds > 0);
+}
+
+function wireRefresh() {
+  var select = $("#refresh-interval");
+  try { select.value = localStorage.getItem(refreshKey); } catch (e) { /* storage is blocked */ }
+  if (!select.value) select.value = "0"; // nothing stored, or not one of the options
+  setAutoRefresh(Number(select.value));
+
+  select.addEventListener("change", function () {
+    try { localStorage.setItem(refreshKey, select.value); } catch (e) { /* storage is blocked */ }
+    setAutoRefresh(Number(select.value));
+  });
+  $("#refresh-now").addEventListener("click", refreshPage);
+}
+
 /* ============ Clusters page ============ */
 
 function renderClusters() {
-  setAsOf("clusters-asof");
-  var clusters = MockStore.getClusters();
+  api("GET", "api/v1/clusters").then(function (data) {
+    showClusters(data.items);
+  }).catch(function (err) {
+    $("#clusters-empty").classList.add("hidden");
+    $("#clusters-table-wrap").innerHTML =
+      '<p class="form-error">Cannot load the clusters: ' + esc(err.message) + "</p>";
+  });
+}
+
+function showClusters(clusters) {
+  setAsOf("clusters-asof", clusters);
   var wrap = $("#clusters-table-wrap");
   var empty = $("#clusters-empty");
 
@@ -121,10 +202,14 @@ function renderClusters() {
       "<td><strong>" + esc(c.name) + "</strong></td>" +
       "<td>" + statusBadge(c.status) + "</td>" +
       "<td title='" + esc(fmtTime(c.lastSeen)) + "'>" + esc(fmtAgo(c.lastSeen)) + "</td>" +
-      "<td title='" + esc(fmtTime(c.dataAsOf)) + "'>" + esc(fmtAgo(c.dataAsOf)) + staleBadge(c.dataAsOf) + "</td>" +
+      (c.dataAsOf
+        ? "<td title='" + esc(fmtTime(c.dataAsOf)) + "'>" + esc(fmtAgo(c.dataAsOf)) + staleBadge(c.dataAsOf) + "</td>"
+        : "<td>—</td>") +
       "<td>" + c.objectCount.toLocaleString() + "</td>" +
-      '<td class="kinds">' + (c.syncedKinds.length ? esc(c.syncedKinds.join(", ")) : "—") + "</td>" +
-      '<td><button class="btn-link" data-remove="' + esc(c.id) + '">Remove</button></td>' +
+      '<td class="kinds">' + (c.syncedKinds.length
+        ? esc(c.syncedKinds.map(function (k) { return k.resource; }).join(", "))
+        : "—") + "</td>" +
+      '<td><button class="btn-link" disabled title="Not available yet">Remove</button></td>' +
       "</tr>";
   }).join("");
 
@@ -133,43 +218,38 @@ function renderClusters() {
     "<th>Cluster</th><th>Status</th><th>Last seen</th><th>Data as of</th>" +
     "<th>Objects</th><th>Synced kinds</th><th></th>" +
     "</tr></thead><tbody>" + rows + "</tbody></table>";
-
-  $all("[data-remove]").forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      openRemoveDialog(btn.getAttribute("data-remove"));
-    });
-  });
 }
 
 /* ---- Add cluster dialog ---- */
 
-var addState = { name: "" };
-
 function openAddDialog() {
-  addState.name = "";
   $("#add-name-input").value = "";
   $("#add-address-input").value = "";
-  showAddStep(MockStore.getSettings().externalAddress ? "name" : "address");
-  $("#modal-add").classList.remove("hidden");
+  api("GET", "api/v1/settings").then(function (settings) {
+    showAddStep(settings.externalAddress ? "name" : "address");
+  }, function (err) {
+    showAddStep("name");
+    showError("#add-error", err.message);
+  }).then(function () {
+    $("#modal-add").classList.remove("hidden");
+  });
 }
 
 function showAddStep(step) {
+  showError("#add-error", "");
   ["address", "name", "creds"].forEach(function (s) {
     $("#add-step-" + s).classList.toggle("hidden", s !== step);
   });
 }
 
-function buildHelmCommand(clusterName, creds) {
-  var addr = MockStore.getSettings().externalAddress;
-  return [
-    "helm upgrade --install kubescape kubescape/kubescape-operator \\",
-    "  --namespace kubescape --create-namespace \\",
-    "  --set clusterName=" + clusterName + " \\",
-    "  --set hub.enabled=true \\",
-    "  --set hub.address=" + addr + " \\",
-    "  --set hub.clientId=" + creds.clientId + " \\",
-    "  --set hub.accessToken=" + creds.token
-  ].join("\n");
+/* Runs one request of the dialog. The button is off meanwhile, so a double click sends one. */
+function addDialogRequest(btn, request, done) {
+  btn.disabled = true;
+  request.then(done, function (err) {
+    showError("#add-error", err.message);
+  }).then(function () {
+    btn.disabled = false;
+  });
 }
 
 function wireAddDialog() {
@@ -179,22 +259,22 @@ function wireAddDialog() {
   $("#add-address-save").addEventListener("click", function () {
     var addr = $("#add-address-input").value.trim();
     if (!addr) { $("#add-address-input").focus(); return; }
-    MockStore.setExternalAddress(addr);
-    showAddStep("name");
+    addDialogRequest(this, api("PUT", "api/v1/settings", { externalAddress: addr }), function () {
+      showAddStep("name");
+    });
   });
 
   $("#add-name-next").addEventListener("click", function () {
     var name = $("#add-name-input").value.trim();
     if (!name) { $("#add-name-input").focus(); return; }
-    addState.name = name;
-    var creds = MockStore.generateCredentials(name);
-    MockStore.addCluster(name);
-    $("#add-creds-name").textContent = name;
-    $("#add-cred-clientid").textContent = creds.clientId;
-    $("#add-cred-token").textContent = creds.token;
-    $("#add-helm-cmd").textContent = buildHelmCommand(name, creds);
-    showAddStep("creds");
-    renderClusters();
+    addDialogRequest(this, api("POST", "api/v1/clusters", { name: name }), function (added) {
+      $("#add-creds-name").textContent = added.cluster.name;
+      $("#add-cred-account").textContent = added.credentials.account;
+      $("#add-cred-key").textContent = added.credentials.accessKey;
+      $("#add-helm-cmd").textContent = added.helmCommand;
+      showAddStep("creds");
+      renderClusters();
+    });
   });
 
   $("#add-copy-cmd").addEventListener("click", function () {
@@ -202,26 +282,6 @@ function wireAddDialog() {
     var btn = $("#add-copy-cmd");
     btn.textContent = "Copied!";
     setTimeout(function () { btn.textContent = "Copy command"; }, 1500);
-  });
-}
-
-/* ---- Remove cluster dialog ---- */
-
-var removeTargetId = null;
-
-function openRemoveDialog(id) {
-  removeTargetId = id;
-  var c = MockStore.getCluster(id);
-  $("#remove-cluster-name").textContent = c ? c.name : id;
-  $("#remove-purge").checked = false;
-  $("#modal-remove").classList.remove("hidden");
-}
-
-function wireRemoveDialog() {
-  $("#remove-confirm").addEventListener("click", function () {
-    MockStore.removeCluster(removeTargetId, $("#remove-purge").checked);
-    $("#modal-remove").classList.add("hidden");
-    renderClusters();
   });
 }
 
@@ -620,21 +680,44 @@ function wireWorkloadSelect() {
 /* ============ Settings page ============ */
 
 function renderSettings() {
-  setAsOf("settings-asof");
-  var s = MockStore.getSettings();
-  $("#settings-address").value = s.externalAddress || "";
-  $("#settings-addr-source").textContent = s.externalAddressSource;
-  $("#settings-token").textContent = s.apiToken;
   $("#settings-saved").classList.add("hidden");
+  showError("#settings-error", "");
+  api("GET", "api/v1/settings").then(showSettings).catch(function (err) {
+    showError("#settings-error", "Cannot load the settings: " + err.message);
+  });
+  loadSettingsAsOf();
+}
+
+function loadSettingsAsOf() {
+  api("GET", "api/v1/clusters").then(function (data) {
+    setAsOf("settings-asof", data.items);
+  }).catch(function () {
+    $("#settings-asof").textContent = "";
+  });
+}
+
+function showSettings(s) {
+  $("#settings-address").value = s.externalAddress || "";
+  $("#settings-addr-source").textContent = !s.externalAddress
+    ? "It is not set yet."
+    : s.externalAddressSource === "config"
+      ? "The current value comes from the hub's config file."
+      : "The current value was set here or through the API.";
 }
 
 function wireSettings() {
   $("#settings-form").addEventListener("submit", function (ev) {
     ev.preventDefault();
-    MockStore.setExternalAddress($("#settings-address").value.trim());
-    var note = $("#settings-saved");
-    note.classList.remove("hidden");
-    setTimeout(function () { note.classList.add("hidden"); }, 2000);
+    showError("#settings-error", "");
+    var address = $("#settings-address").value.trim();
+    api("PUT", "api/v1/settings", { externalAddress: address }).then(function (s) {
+      showSettings(s);
+      var note = $("#settings-saved");
+      note.classList.remove("hidden");
+      setTimeout(function () { note.classList.add("hidden"); }, 2000);
+    }).catch(function (err) {
+      showError("#settings-error", err.message);
+    });
   });
 }
 
@@ -643,11 +726,11 @@ function wireSettings() {
 document.addEventListener("DOMContentLoaded", function () {
   wireModals();
   wireAddDialog();
-  wireRemoveDialog();
   wireRawDialog();
   wireVulnFilters();
   wireWorkloadSelect();
   wireSettings();
+  wireRefresh();
   window.addEventListener("hashchange", route);
   route();
 });

@@ -6,17 +6,19 @@ Kubescape CRD data (vulnerability summaries, configuration scan results, …)
 to the hub via a synchronizer, and the hub presents an aggregated,
 latest-state view across the fleet.
 
-This repository currently contains a **static UI mockup** (user-perspective
-prototype) of the hub and the **scaffold of the hub service**. The service
-only answers a health check so far — all UI data is hardcoded mock data shaped
-like a future REST API.
+This repository is work in progress. Member clusters can be added and can
+connect, and the hub shows whether they are connected. The hub does not store
+their data yet, so the UI pages with a **sample data** badge show invented
+numbers.
 
 ## Running the service
 
 ```
 go run ./cmd/multi-cluster-hub -config configuration/config.json
-curl http://localhost:8080/healthz
 ```
+
+The UI is then at http://localhost:8080/. It is plain HTML, CSS and JavaScript
+in [ui/](ui/), with no build step, and it is embedded in the hub binary.
 
 The static configuration comes from a JSON file. The default path is
 `/etc/config/config.json`; [configuration/config.json](configuration/config.json)
@@ -27,9 +29,11 @@ and `KS_LOGGER_LEVEL` override the log settings of the file.
 
 The hub can be published under a path of a shared host, for example
 `https://x.y.z/ks-multi-hub/`. Set that URL as the hub's external address. The
-gateway in front of the hub must then do two things:
+gateway in front of the hub must then do three things:
 
 - Strip the prefix before it forwards a request to the hub.
+- Redirect `/ks-multi-hub` to `/ks-multi-hub/`. The UI uses relative URLs, and
+  they need the trailing slash.
 - Also route `/api/v3/servicediscovery` at the root of the host to the hub.
   Member clusters cannot use a path in the hub address yet
   ([kubescape/backend#70](https://github.com/kubescape/backend/issues/70)), so
@@ -42,14 +46,3 @@ gateway in front of the hub must then do two things:
   `deploy/staging/values.yaml`.
 - Merging `staging` into `main` opens a pull request that sets the same image
   in `deploy/prod/values.yaml`. The Kubescape maintainers are asked to review it.
-
-## Opening the mockup
-
-No build step, no dependencies. Just open the file in a browser:
-
-```
-ui/index.html
-```
-
-(e.g. `xdg-open ui/index.html` or drag it into a browser window — it works
-from `file://`.)
