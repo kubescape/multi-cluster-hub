@@ -13,6 +13,8 @@ import (
 	"github.com/kubescape/multi-cluster-hub/internal/config"
 	"github.com/kubescape/multi-cluster-hub/internal/server"
 	"github.com/kubescape/multi-cluster-hub/internal/sqlstore"
+	"github.com/kubescape/multi-cluster-hub/internal/syncadapter"
+	"github.com/kubescape/synchronizer/adapters"
 )
 
 // initLogger applies the log settings of the config file.
@@ -61,6 +63,7 @@ func main() {
 	handler := server.NewHandler(server.Options{
 		ExternalAddress: cfg.ExternalAddress,
 		Credentials:     sqlstore.NewCredentialStore(db),
+		NewSyncAdapter:  func() adapters.Adapter { return syncadapter.New(discardIngester{}) },
 	})
 	if err := server.Run(ctx, listener, handler); err != nil {
 		logger.L().Fatal("hub stopped", helpers.Error(err))

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/kubescape/multi-cluster-hub/internal/sqlstore"
+	"github.com/kubescape/synchronizer/adapters"
 	"github.com/kubescape/synchronizer/core"
 	"github.com/kubescape/synchronizer/domain"
 )
@@ -123,7 +124,10 @@ func TestSyncAuthStoreFailureIsNotUnauthorized(t *testing.T) {
 
 func TestSyncRouteIsProtected(t *testing.T) {
 	store, _, accessKey := newCredentials(t)
-	handler := NewHandler(Options{Credentials: store})
+	handler := NewHandler(Options{
+		Credentials:    store,
+		NewSyncAdapter: func() adapters.Adapter { return adapters.NewMockAdapter(false) },
+	})
 
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, syncRequest("", "", ""))
@@ -131,6 +135,7 @@ func TestSyncRouteIsProtected(t *testing.T) {
 		t.Errorf("without credentials: status = %d, want %d", rec.Code, http.StatusUnauthorized)
 	}
 
+	// The recorder cannot become a websocket, so an admitted request still ends in an error.
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, syncRequest(testAccount, accessKey, "prod"))
 	if rec.Code == http.StatusUnauthorized {

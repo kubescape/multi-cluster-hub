@@ -12,10 +12,11 @@ import (
 	"github.com/kubescape/synchronizer/utils"
 )
 
-// syncHandler serves the websocket of one member cluster until the connection ends.
-// It is a port of synchronizationHandler in the synchronizer's cmd/server, which is
-// not exported. It must run behind syncAuth, which provides the client identity.
-func syncHandler(adapter adapters.Adapter) http.Handler {
+// syncHandler serves the websocket of one member cluster until the connection ends,
+// with an adapter of its own. It is a port of synchronizationHandler in the
+// synchronizer's cmd/server, which is not exported. It must run behind syncAuth,
+// which provides the client identity.
+func syncHandler(newAdapter func() adapters.Adapter) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, _, _, err := ws.UpgradeHTTP(r, w)
 		if err != nil {
@@ -34,7 +35,7 @@ func syncHandler(adapter adapters.Adapter) http.Handler {
 			helpers.String("connection", id.ConnectionId),
 		}
 
-		synchronizer, err := core.NewSynchronizerServer(ctx, []adapters.Adapter{adapter}, conn)
+		synchronizer, err := core.NewSynchronizerServer(ctx, []adapters.Adapter{newAdapter()}, conn)
 		if err != nil {
 			logger.L().Error("cannot start the sync connection", append(details, helpers.Error(err))...)
 			return

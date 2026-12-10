@@ -50,7 +50,10 @@ func (a *recordingAdapter) Stop(ctx context.Context) error {
 func startHub(t *testing.T, adapter adapters.Adapter) (hubURL, accessKey string) {
 	t.Helper()
 	store, _, accessKey := newCredentials(t)
-	hub := httptest.NewServer(NewHandler(Options{Credentials: store, SyncAdapter: adapter}))
+	hub := httptest.NewServer(NewHandler(Options{
+		Credentials:    store,
+		NewSyncAdapter: func() adapters.Adapter { return adapter },
+	}))
 	t.Cleanup(hub.Close)
 	return hub.URL, accessKey
 }

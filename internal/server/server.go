@@ -22,7 +22,8 @@ const (
 type Options struct {
 	ExternalAddress string // may be empty
 	Credentials     hub.CredentialStore
-	SyncAdapter     adapters.Adapter // nil until the hub adapter exists
+	// NewSyncAdapter returns the adapter for one sync connection.
+	NewSyncAdapter func() adapters.Adapter
 }
 
 func NewHandler(opts Options) http.Handler {
@@ -31,14 +32,7 @@ func NewHandler(opts Options) http.Handler {
 		_, _ = w.Write([]byte("ok"))
 	})
 	mux.Handle("GET "+v3.ServiceDiscoveryPathV3, serviceDiscovery(opts.ExternalAddress))
-
-	syncEndpoint := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		writeError(w, http.StatusNotImplemented, "the sync endpoint is not implemented yet")
-	}))
-	if opts.SyncAdapter != nil {
-		syncEndpoint = syncHandler(opts.SyncAdapter)
-	}
-	mux.Handle("GET "+synchronizerPath, syncAuth(opts.Credentials, syncEndpoint))
+	mux.Handle("GET "+synchronizerPath, syncAuth(opts.Credentials, syncHandler(opts.NewSyncAdapter)))
 	return mux
 }
 
