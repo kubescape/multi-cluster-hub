@@ -50,13 +50,19 @@ gateway in front of the hub must then do three things:
 go test -tags e2e -count=1 ./e2e
 ```
 
-The test needs `helm`, `kubectl` and the cluster of the current kube context.
-It starts the hub on this machine and adds a cluster. It then runs the Helm
+The tests need `helm`, `kubectl` and the cluster of the current kube context.
+Each starts the hub on this machine and adds a cluster. It then runs the Helm
 command the hub returns, with the chart of a `helm-charts` checkout next to
-this repository. It waits until the cluster shows as Connected, and uninstalls
-the release. It refuses to run when the cluster already has a `kubescape`
-release. The flags `-chart`, `-hub-host`, `-connect-timeout` and
-`-sync-debug-log` go after `./e2e`.
+this repository, and uninstalls the release at the end. They refuse to run when
+the cluster already has a `kubescape` release.
+
+- `TestMemberClusterConnects` waits until the cluster shows as Connected.
+- `TestRealClientFollowsTheContract` checks what the in-cluster synchronizer
+  sends, in the hub's debug log. It creates, changes and deletes config maps in
+  a namespace of its own, and restarts its hub once.
+
+The flags `-chart`, `-hub-host`, `-connect-timeout` and `-sync-debug-log` go
+after `./e2e`.
 
 ## Branches and pipeline
 

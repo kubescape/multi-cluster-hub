@@ -24,7 +24,7 @@ var (
 )
 
 const (
-	clusterName = "e2e-smoke"
+	clusterName = "e2e"
 	// The Helm command of the hub uses this release, namespace and chart name.
 	release   = "kubescape"
 	namespace = "kubescape"
@@ -34,6 +34,13 @@ const (
 // A member cluster that runs the Helm command of the hub connects to the hub
 // over plain HTTP and shows as Connected.
 func TestMemberClusterConnects(t *testing.T) {
+	connectCluster(t, startHub(t, *syncDebugLog))
+}
+
+// connectCluster installs the chart with the Helm command of the hub and waits
+// until the hub shows the cluster as Connected. The end of the test uninstalls it.
+func connectCluster(t *testing.T, hub *hubProcess) {
+	t.Helper()
 	for _, tool := range []string{"helm", "kubectl"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Fatalf("%s is needed: %v", tool, err)
@@ -50,13 +57,7 @@ func TestMemberClusterConnects(t *testing.T) {
 		t.Fatalf("the cluster already has a %q release in namespace %q, and the test would replace it", release, namespace)
 	}
 
-	host := *hubHost
-	if host == "" {
-		host = outboundIP(t)
-	}
-	hubURL := startHub(t, host)
-
-	command := localChart(t, addCluster(t, hubURL), chartPath)
+	command := localChart(t, addCluster(t, hub.url), chartPath)
 	t.Cleanup(func() {
 		out, err := exec.Command("helm", "uninstall", release, "--namespace", namespace, "--wait", "--timeout", "3m").CombinedOutput()
 		if err != nil {
@@ -66,16 +67,7 @@ func TestMemberClusterConnects(t *testing.T) {
 	if out, err := exec.Command("sh", "-c", command).CombinedOutput(); err != nil {
 		t.Fatalf("the Helm command of the hub failed: %v\n%s", err, out)
 	}
-
-	deadline := time.Now().Add(*connectTimeout)
-	for clusterStatus(hubURL) != "Connected" {
-		if time.Now().After(deadline) {
-			t.Log(kubectl("get", "pods", "--namespace", namespace, "--output", "wide"))
-			t.Log(kubectl("logs", "--namespace", namespace, "deployment/synchronizer", "--tail", "40"))
-			t.Fatalf("the cluster is not Connected after %s", *connectTimeout)
-		}
-		time.Sleep(2 * time.Second)
-	}
+	hub.waitConnected(t)
 }
 
 // outboundIP returns the address this machine uses towards other hosts.
@@ -88,11 +80,26 @@ func outboundIP(t *testing.T) string {
 	return conn.LocalAddr().(*net.UDPAddr).IP.String()
 }
 
-// startHub builds the hub, runs it on a free port of host, and returns its URL.
-func startHub(t *testing.T, host string) string {
+// hubProcess is the hub binary running on this machine.
+type hubProcess struct {
+	url        string
+	binary     string
+	configPath string
+	output     *os.File
+	cmd        *exec.Cmd
+}
+
+// startHub builds the hub and runs it on a free port of this machine. With
+// syncLog set, the hub's debug mode writes every sync message to that file.
+func startHub(t *testing.T, syncLog string) *hubProcess {
+	t.Helper()
+	host := *hubHost
+	if host == "" {
+		host = outboundIP(t)
+	}
 	dir := t.TempDir()
-	binary := filepath.Join(dir, "multi-cluster-hub")
-	if out, err := exec.Command("go", "build", "-o", binary, "../cmd/multi-cluster-hub").CombinedOutput(); err != nil {
+	hub := &hubProcess{binary: filepath.Join(dir, "multi-cluster-hub"), configPath: filepath.Join(dir, "config.json")}
+	if out, err := exec.Command("go", "build", "-o", hub.binary, "../cmd/multi-cluster-hub").CombinedOutput(); err != nil {
 		t.Fatalf("cannot build the hub: %v\n%s", err, out)
 	}
 
@@ -102,17 +109,17 @@ func startHub(t *testing.T, host string) string {
 	}
 	address := listener.Addr().String()
 	listener.Close()
-	hubURL := "http://" + address
+	hub.url = "http://" + address
 
 	settings := map[string]string{
 		"listenAddress":   address,
-		"externalAddress": hubURL,
+		"externalAddress": hub.url,
 		"databasePath":    filepath.Join(dir, "hub.db"),
 		"logLevel":        "info",
 		"loggerName":      "zap",
 	}
-	if *syncDebugLog != "" {
-		if settings["syncDebugLogPath"], err = filepath.Abs(*syncDebugLog); err != nil {
+	if syncLog != "" {
+		if settings["syncDebugLogPath"], err = filepath.Abs(syncLog); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -120,42 +127,62 @@ func startHub(t *testing.T, host string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	configPath := filepath.Join(dir, "config.json")
-	if err := os.WriteFile(configPath, config, 0o600); err != nil {
+	if err := os.WriteFile(hub.configPath, config, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	logPath := filepath.Join(dir, "hub.log")
-	logFile, err := os.Create(logPath)
-	if err != nil {
+	outputPath := filepath.Join(dir, "hub.log")
+	if hub.output, err = os.Create(outputPath); err != nil {
 		t.Fatal(err)
 	}
 
-	hub := exec.Command(binary, "-config", configPath)
-	hub.Stdout, hub.Stderr = logFile, logFile
-	if err := hub.Start(); err != nil {
-		t.Fatal(err)
-	}
+	hub.start(t)
 	t.Cleanup(func() {
-		_ = hub.Process.Signal(syscall.SIGTERM)
-		_ = hub.Wait()
-		logFile.Close()
+		hub.stop()
+		hub.output.Close()
 		if t.Failed() {
-			log, _ := os.ReadFile(logPath)
-			t.Logf("hub log:\n%s", log)
+			output, _ := os.ReadFile(outputPath)
+			t.Logf("hub log:\n%s", output)
 		}
 	})
+	return hub
+}
 
+func (h *hubProcess) start(t *testing.T) {
+	t.Helper()
+	h.cmd = exec.Command(h.binary, "-config", h.configPath)
+	h.cmd.Stdout, h.cmd.Stderr = h.output, h.output
+	if err := h.cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
 	deadline := time.Now().Add(30 * time.Second)
 	for {
-		response, err := http.Get(hubURL + "/healthz")
+		response, err := http.Get(h.url + "/healthz")
 		if err == nil {
 			response.Body.Close()
-			return hubURL
+			return
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("the hub does not answer: %v", err)
 		}
 		time.Sleep(200 * time.Millisecond)
+	}
+}
+
+func (h *hubProcess) stop() {
+	_ = h.cmd.Process.Signal(syscall.SIGTERM)
+	_ = h.cmd.Wait()
+}
+
+func (h *hubProcess) waitConnected(t *testing.T) {
+	t.Helper()
+	deadline := time.Now().Add(*connectTimeout)
+	for clusterStatus(h.url) != "Connected" {
+		if time.Now().After(deadline) {
+			t.Log(kubectl("get", "pods", "--namespace", namespace, "--output", "wide"))
+			t.Log(kubectl("logs", "--namespace", namespace, "deployment/synchronizer", "--tail", "40"))
+			t.Fatalf("the cluster is not Connected after %s", *connectTimeout)
+		}
+		time.Sleep(2 * time.Second)
 	}
 }
 
