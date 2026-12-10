@@ -18,6 +18,7 @@ import (
 type testStores struct {
 	credentials *sqlstore.CredentialStore
 	registry    *sqlstore.Registry
+	settings    *sqlstore.Settings
 	db          *sql.DB
 	account     string
 	accessKey   string
@@ -46,7 +47,10 @@ func newStores(t *testing.T) testStores {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return testStores{credentials: credentials, registry: registry, db: db, account: string(cluster.ID), accessKey: accessKey}
+	return testStores{
+		credentials: credentials, registry: registry, settings: sqlstore.NewSettings(db, "https://hub.example.com"),
+		db: db, account: string(cluster.ID), accessKey: accessKey,
+	}
 }
 
 func syncRequest(account, accessKey, cluster string) *http.Request {

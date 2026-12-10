@@ -24,7 +24,7 @@ func synchronizerURL(externalAddress string) (string, error) {
 	} else {
 		u.Scheme = "wss"
 	}
-	u.Path = synchronizerPath
+	u.Path += synchronizerPath
 	return u.String(), nil
 }
 

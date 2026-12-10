@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -71,8 +72,16 @@ func Load(path string) (Config, error) {
 	return cfg, nil
 }
 
-// ParseExternalAddress parses the address member clusters reach the hub at:
-// a host with an optional scheme and port. Without a scheme it means HTTPS.
+// hostName matches a DNS name. The external address ends up in a shell command
+// that people copy, so nothing else may pass.
+var hostName = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$`)
+
+// pathPrefix matches the path of an external address, without a trailing slash.
+var pathPrefix = regexp.MustCompile(`^(/[A-Za-z0-9._-]+)*$`)
+
+// ParseExternalAddress parses the address member clusters reach the hub at: a
+// host with an optional scheme, port and path prefix. Without a scheme it means
+// HTTPS. The result has no trailing slash.
 func ParseExternalAddress(value string) (*url.URL, error) {
 	if !strings.Contains(value, "://") {
 		value = "https://" + value
@@ -81,14 +90,20 @@ func ParseExternalAddress(value string) (*url.URL, error) {
 	if err != nil {
 		return nil, err
 	}
+	path := strings.TrimSuffix(u.EscapedPath(), "/")
+	segments := strings.Split(path, "/")
 	switch {
 	case u.Scheme != "http" && u.Scheme != "https":
 		return nil, fmt.Errorf("scheme %q is not http or https", u.Scheme)
 	case u.Hostname() == "":
 		return nil, errors.New("the host is missing")
-	case u.User != nil, strings.Trim(u.Path, "/") != "", u.RawQuery != "", u.Fragment != "":
-		return nil, errors.New("only a scheme, a host and a port are allowed")
+	case !hostName.MatchString(u.Hostname()) && net.ParseIP(u.Hostname()) == nil:
+		return nil, fmt.Errorf("host %q is not a host name or an IP address", u.Hostname())
+	case u.User != nil, u.RawQuery != "", u.Fragment != "":
+		return nil, errors.New("only a scheme, a host, a port and a path are allowed")
+	case !pathPrefix.MatchString(path), slices.Contains(segments, "."), slices.Contains(segments, ".."):
+		return nil, fmt.Errorf("path %q may hold only letters, digits, dots, dashes and underscores", u.Path)
 	}
-	u.Path = ""
+	u.Path, u.RawPath = path, ""
 	return u, nil
 }

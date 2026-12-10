@@ -19,6 +19,7 @@ func TestServiceDiscovery(t *testing.T) {
 		{externalAddress: "https://hub.example.com", want: "wss://hub.example.com/synchronizer"},
 		{externalAddress: "hub.example.com:8443", want: "wss://hub.example.com:8443/synchronizer"},
 		{externalAddress: "http://172.31.75.164:8765", want: "ws://172.31.75.164:8765/synchronizer"},
+		{externalAddress: "https://x.y.z/ks-multi-hub/", want: "wss://x.y.z/ks-multi-hub/synchronizer"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.externalAddress, func(t *testing.T) {

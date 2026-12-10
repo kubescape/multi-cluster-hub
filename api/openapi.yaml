@@ -663,7 +663,10 @@ components:
 
     ExternalAddress:
       type: string
-      description: Address member clusters reach the hub at. A value without a scheme means HTTPS.
+      description: |
+        Address member clusters reach the hub at: a host with an optional scheme, port and
+        path prefix. A value without a scheme means HTTPS. With a path prefix, the gateway in
+        front of the hub must strip it.
       example: https://hub.example.com
 
     Settings:

@@ -3,6 +3,7 @@ package syncadapter_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,8 @@ import (
 	"time"
 
 	"github.com/gobwas/ws"
+	"github.com/kubescape/backend/pkg/servicediscovery"
+	v3 "github.com/kubescape/backend/pkg/servicediscovery/v3"
 	"github.com/kubescape/multi-cluster-hub/internal/hub"
 	"github.com/kubescape/multi-cluster-hub/internal/server"
 	"github.com/kubescape/multi-cluster-hub/internal/sqlstore"
@@ -59,10 +62,11 @@ func (g *recordingIngester) object(key hub.ObjectKey) ([]byte, bool) {
 	return object, ok
 }
 
-// stores are the real registry and credential store on a fresh SQLite file.
+// stores are the real registry, credential store and settings on a fresh SQLite file.
 type stores struct {
 	registry    *sqlstore.Registry
 	credentials *sqlstore.CredentialStore
+	settings    *sqlstore.Settings
 }
 
 func newStores(t *testing.T) stores {
@@ -79,7 +83,11 @@ func newStores(t *testing.T) stores {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return stores{registry: registry, credentials: sqlstore.NewCredentialStore(db)}
+	return stores{
+		registry:    registry,
+		credentials: sqlstore.NewCredentialStore(db),
+		settings:    sqlstore.NewSettings(db, "https://hub.example.com"),
+	}
 }
 
 // register adds a cluster and returns its ID and access key.
@@ -252,6 +260,7 @@ func TestAdapterOfAnUnregisteredClusterDoesNotStart(t *testing.T) {
 func hubWith(t *testing.T, s stores, ingester hub.Ingester) string {
 	t.Helper()
 	hubServer := httptest.NewServer(server.NewHandler(server.Options{
+		Settings:       s.settings,
 		Credentials:    s.credentials,
 		Registry:       s.registry,
 		NewSyncAdapter: func() adapters.Adapter { return syncadapter.New(ingester, s.registry) },
@@ -261,12 +270,15 @@ func hubWith(t *testing.T, s stores, ingester hub.Ingester) string {
 }
 
 func dial(ctx context.Context, hubURL string, account hub.ClusterID, accessKey, name string) (net.Conn, error) {
+	return dialURL(ctx, "ws"+strings.TrimPrefix(hubURL, "http")+"/synchronizer", account, accessKey, name)
+}
+
+func dialURL(ctx context.Context, url string, account hub.ClusterID, accessKey, name string) (net.Conn, error) {
 	headers := http.Header{
 		core.AccountHeader:     {string(account)},
 		core.AccessKeyHeader:   {accessKey},
 		core.ClusterNameHeader: {name},
 	}
-	url := "ws" + strings.TrimPrefix(hubURL, "http") + "/synchronizer"
 	conn, _, _, err := ws.Dialer{Header: ws.HandshakeHeaderHTTP(headers)}.Dial(ctx, url)
 	return conn, err
 }
@@ -342,4 +354,105 @@ func TestANewerConnectionReplacesTheOlder(t *testing.T) {
 
 	second.Close()
 	eventually(t, "the cluster is disconnected", func() bool { return !connected() })
+}
+
+// The path of a new member cluster, through the API only: add it, connect with
+// the credentials from the answer, and see it as Connected in the list.
+func TestAnAddedClusterConnects(t *testing.T) {
+	hubURL := hubWith(t, newStores(t), newRecordingIngester())
+
+	response, err := http.Post(hubURL+"/api/v1/clusters", "application/json", strings.NewReader(`{"name": "prod"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusCreated {
+		t.Fatalf("add cluster: status %d", response.StatusCode)
+	}
+	var added struct {
+		Credentials struct{ Account, AccessKey string }
+	}
+	if err := json.NewDecoder(response.Body).Decode(&added); err != nil {
+		t.Fatal(err)
+	}
+
+	status := func() string {
+		response, err := http.Get(hubURL + "/api/v1/clusters")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		var list struct {
+			Items []struct{ Name, Status string }
+		}
+		if err := json.NewDecoder(response.Body).Decode(&list); err != nil {
+			t.Fatal(err)
+		}
+		if len(list.Items) != 1 || list.Items[0].Name != "prod" {
+			t.Fatalf("clusters = %+v, want only prod", list.Items)
+		}
+		return list.Items[0].Status
+	}
+	if got := status(); got != "Disconnected" {
+		t.Errorf("status before connecting = %q, want Disconnected", got)
+	}
+
+	conn, err := dial(t.Context(), hubURL, hub.ClusterID(added.Credentials.Account), added.Credentials.AccessKey, "prod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the cluster shows as Connected", func() bool { return status() == "Connected" })
+	conn.Close()
+	eventually(t, "the cluster shows as Disconnected", func() bool { return status() == "Disconnected" })
+}
+
+// A gateway publishes the hub under a path prefix, strips the prefix, and routes
+// service discovery at the root of the host. A member cluster finds the
+// synchronizer with the discovery client it really uses, and connects.
+func TestHubBehindAPathPrefix(t *testing.T) {
+	s := newStores(t)
+	hubHandler := server.NewHandler(server.Options{
+		Settings:       s.settings,
+		Credentials:    s.credentials,
+		Registry:       s.registry,
+		NewSyncAdapter: func() adapters.Adapter { return syncadapter.New(newRecordingIngester(), s.registry) },
+	})
+	gatewayRoutes := http.NewServeMux()
+	gatewayRoutes.Handle("/ks-multi-hub/", http.StripPrefix("/ks-multi-hub", hubHandler))
+	gatewayRoutes.Handle("/api/v3/servicediscovery", hubHandler)
+	gateway := httptest.NewServer(gatewayRoutes)
+	t.Cleanup(gateway.Close)
+	if err := s.settings.SetExternalAddress(t.Context(), gateway.URL+"/ks-multi-hub"); err != nil {
+		t.Fatal(err)
+	}
+
+	discovery, err := v3.NewServiceDiscoveryClientV3(gateway.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	services, err := servicediscovery.GetServices(discovery)
+	if err != nil {
+		t.Fatal(err)
+	}
+	synchronizerURL := services.GetSynchronizerUrl()
+	if want := "ws" + strings.TrimPrefix(gateway.URL, "http") + "/ks-multi-hub/synchronizer"; synchronizerURL != want {
+		t.Fatalf("synchronizer URL = %q, want %q", synchronizerURL, want)
+	}
+
+	account, accessKey := s.register(t, "prod")
+	conn, err := dialURL(t.Context(), synchronizerURL, account, accessKey, "prod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	eventually(t, "the cluster is connected", func() bool { return s.cluster(t, account).Connected })
+
+	response, err := http.Get(gateway.URL + "/ks-multi-hub/api/v1/clusters")
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Errorf("the API under the prefix: status %d", response.StatusCode)
+	}
 }

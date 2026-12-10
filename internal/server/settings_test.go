@@ -77,7 +77,7 @@ func TestSettings(t *testing.T) {
 			`{}`,
 			`{"externalAddress": ""}`,
 			`{"externalAddress": "ftp://hub.example.com"}`,
-			`{"externalAddress": "https://hub.example.com/path"}`,
+			`{"externalAddress": "https://hub.example.com/pa;th"}`,
 			`{"externalAddress": "hub.example.com", "other": 1}`,
 			`{"externalAddress": "` + strings.Repeat("a", maxSettingsBody) + `"}`,
 		} {

@@ -36,6 +36,8 @@ func NewHandler(opts Options) http.Handler {
 	mux.Handle("GET "+synchronizerPath, syncAuth(opts.Credentials, opts.Registry, syncHandler(opts.NewSyncAdapter)))
 	mux.Handle("GET /api/v1/settings", getSettings(opts.Settings))
 	mux.Handle("PUT /api/v1/settings", updateSettings(opts.Settings))
+	mux.Handle("GET /api/v1/clusters", listClusters(opts.Registry))
+	mux.Handle("POST /api/v1/clusters", addCluster(opts.Registry, opts.Credentials, opts.Settings))
 	return mux
 }
 
