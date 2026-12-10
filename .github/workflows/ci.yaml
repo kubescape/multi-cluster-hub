@@ -22,7 +22,8 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - run: go vet ./...
+      # The e2e tag only makes vet compile the e2e tests. They need a cluster and do not run here.
+      - run: go vet -tags e2e ./...
       - run: go test -race ./...
 
   image:

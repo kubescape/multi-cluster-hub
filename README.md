@@ -39,6 +39,19 @@ gateway in front of the hub must then do three things:
   ([kubescape/backend#70](https://github.com/kubescape/backend/issues/70)), so
   they fetch service discovery from the root.
 
+## End-to-end test
+
+```
+go test -tags e2e -count=1 ./e2e
+```
+
+The test needs `helm`, `kubectl` and the cluster of the current kube context.
+It starts the hub on this machine and adds a cluster. It then runs the Helm
+command the hub returns, with the chart of a `helm-charts` checkout next to
+this repository. It waits until the cluster shows as Connected, and uninstalls
+the release. It refuses to run when the cluster already has a `kubescape`
+release. The flags `-chart`, `-hub-host` and `-connect-timeout` go after `./e2e`.
+
 ## Branches and pipeline
 
 - Pull requests to `staging` and `main` run vet, tests, and an image build.
