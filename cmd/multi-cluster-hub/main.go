@@ -12,9 +12,12 @@ import (
 	"github.com/kubescape/go-logger"
 	"github.com/kubescape/go-logger/helpers"
 	"github.com/kubescape/multi-cluster-hub/internal/config"
+	"github.com/kubescape/multi-cluster-hub/internal/ingest"
+	"github.com/kubescape/multi-cluster-hub/internal/s3store"
 	"github.com/kubescape/multi-cluster-hub/internal/server"
 	"github.com/kubescape/multi-cluster-hub/internal/sqlstore"
 	"github.com/kubescape/multi-cluster-hub/internal/syncadapter"
+	storageutils "github.com/kubescape/storage/pkg/utils"
 	"github.com/kubescape/synchronizer/adapters"
 )
 
@@ -34,6 +37,7 @@ func initLogger(cfg config.Config) error {
 
 func main() {
 	configPath := flag.String("config", config.DefaultPath, "path to the configuration file")
+	secretConfigPath := flag.String("secret-config", config.DefaultSecretPath, "path to the secret configuration file")
 	flag.Parse()
 
 	cfg, err := config.Load(*configPath)
@@ -42,6 +46,10 @@ func main() {
 	}
 	if err := initLogger(cfg); err != nil {
 		logger.L().Fatal("set up logging", helpers.Error(err))
+	}
+	secrets, err := config.LoadSecrets(*secretConfigPath)
+	if err != nil {
+		logger.L().Fatal("load secret configuration", helpers.Error(err))
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -58,6 +66,25 @@ func main() {
 	registry, err := sqlstore.NewRegistry(ctx, db)
 	if err != nil {
 		logger.L().Fatal("load the cluster registry", helpers.Error(err))
+	}
+	index, err := sqlstore.NewIndex(db, sqlstore.RowTables)
+	if err != nil {
+		logger.L().Fatal("set up the index", helpers.Error(err))
+	}
+	blobs, err := s3store.Open(ctx, s3store.Options{
+		Endpoint:  cfg.ObjectStore.Endpoint,
+		Region:    cfg.ObjectStore.Region,
+		Bucket:    cfg.ObjectStore.Bucket,
+		AccessKey: secrets.ObjectStore.AccessKey,
+		SecretKey: secrets.ObjectStore.SecretKey,
+	})
+	if err != nil {
+		logger.L().Fatal("open the object store", helpers.Error(err))
+	}
+	// CanonicalHash is the checksum the member clusters send.
+	ingester, err := ingest.New(blobs, index, storageutils.CanonicalHash, nil)
+	if err != nil {
+		logger.L().Fatal("set up the ingester", helpers.Error(err))
 	}
 
 	listener, err := net.Listen("tcp", cfg.ListenAddress)
@@ -80,7 +107,7 @@ func main() {
 		Settings:       sqlstore.NewSettings(db, cfg.ExternalAddress),
 		Credentials:    sqlstore.NewCredentialStore(db),
 		Registry:       registry,
-		NewSyncAdapter: func() adapters.Adapter { return syncadapter.New(discardIngester{}, registry) },
+		NewSyncAdapter: func() adapters.Adapter { return syncadapter.New(ingester, registry) },
 		SyncMessageLog: syncMessageLog,
 	})
 	if err := server.Run(ctx, listener, handler); err != nil {

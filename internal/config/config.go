@@ -18,10 +18,12 @@ import (
 
 const (
 	DefaultPath          = "/etc/config/config.json"
+	DefaultSecretPath    = "/etc/secret-config/config.json"
 	defaultListenAddress = ":8080"
 	defaultDatabasePath  = "/data/hub.db"
 	defaultLogLevel      = "info"
 	defaultLoggerName    = "zap"
+	defaultRegion        = "us-east-1"
 )
 
 type Config struct {
@@ -29,31 +31,60 @@ type Config struct {
 	// ExternalAddress is where member clusters reach the hub. Empty until it is known.
 	ExternalAddress string `json:"externalAddress"`
 	// DatabasePath is the SQLite file. Its directory must exist.
-	DatabasePath string `json:"databasePath"`
-	LogLevel     string `json:"logLevel"`
-	LoggerName   string `json:"loggerName"`
+	DatabasePath string      `json:"databasePath"`
+	ObjectStore  ObjectStore `json:"objectStore"`
+	LogLevel     string      `json:"logLevel"`
+	LoggerName   string      `json:"loggerName"`
 	// SyncDebugLogPath turns the debug mode on: the hub appends every sync message
 	// it receives and sends to this file. Empty means off.
 	SyncDebugLogPath string `json:"syncDebugLogPath"`
 }
 
-func Load(path string) (Config, error) {
+// ObjectStore is the S3 bucket that holds the objects of the member clusters.
+type ObjectStore struct {
+	// Endpoint is the URL of an S3-compatible store. Empty means AWS S3.
+	Endpoint string `json:"endpoint"`
+	Region   string `json:"region"`
+	// Bucket must exist. The hub does not create it.
+	Bucket string `json:"bucket"`
+}
+
+// Secrets is the content of the secret config file.
+type Secrets struct {
+	ObjectStore ObjectStoreSecrets `json:"objectStore"`
+}
+
+// ObjectStoreSecrets may be empty for a store that takes unsigned requests.
+type ObjectStoreSecrets struct {
+	AccessKey string `json:"accessKey"`
+	SecretKey string `json:"secretKey"`
+}
+
+// decode reads a JSON file into target and rejects fields that target does not have.
+func decode(path string, target any) error {
 	file, err := os.Open(path)
 	if err != nil {
-		return Config{}, err
+		return err
 	}
 	defer file.Close()
+	decoder := json.NewDecoder(file)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(target); err != nil {
+		return fmt.Errorf("parse %s: %w", path, err)
+	}
+	return nil
+}
 
+func Load(path string) (Config, error) {
 	cfg := Config{
 		ListenAddress: defaultListenAddress,
 		DatabasePath:  defaultDatabasePath,
+		ObjectStore:   ObjectStore{Region: defaultRegion},
 		LogLevel:      defaultLogLevel,
 		LoggerName:    defaultLoggerName,
 	}
-	decoder := json.NewDecoder(file)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&cfg); err != nil {
-		return Config{}, fmt.Errorf("parse %s: %w", path, err)
+	if err := decode(path, &cfg); err != nil {
+		return Config{}, err
 	}
 	if _, _, err := net.SplitHostPort(cfg.ListenAddress); err != nil {
 		return Config{}, fmt.Errorf("listenAddress: %w", err)
@@ -66,6 +97,17 @@ func Load(path string) (Config, error) {
 	if cfg.DatabasePath == "" {
 		return Config{}, errors.New("databasePath is empty")
 	}
+	if cfg.ObjectStore.Endpoint != "" {
+		if u, err := url.Parse(cfg.ObjectStore.Endpoint); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return Config{}, fmt.Errorf("objectStore.endpoint: %q is not an http or https URL", cfg.ObjectStore.Endpoint)
+		}
+	}
+	if cfg.ObjectStore.Region == "" {
+		return Config{}, errors.New("objectStore.region is empty")
+	}
+	if cfg.ObjectStore.Bucket == "" {
+		return Config{}, errors.New("objectStore.bucket is empty")
+	}
 	if helpers.ToLevel(cfg.LogLevel) == helpers.UnknownLevel {
 		return Config{}, fmt.Errorf("logLevel: unknown level %q", cfg.LogLevel)
 	}
@@ -73,6 +115,23 @@ func Load(path string) (Config, error) {
 		return Config{}, fmt.Errorf("loggerName: unknown logger %q", cfg.LoggerName)
 	}
 	return cfg, nil
+}
+
+// LoadSecrets reads the secret config file.
+func LoadSecrets(path string) (Secrets, error) {
+	var secrets Secrets
+	if err := decode(path, &secrets); err != nil {
+		var wrongType *json.UnmarshalTypeError
+		if errors.As(err, &wrongType) {
+			// The decoder's own message quotes the value.
+			return Secrets{}, fmt.Errorf("parse %s: %s is not a string", path, wrongType.Field)
+		}
+		return Secrets{}, err
+	}
+	if store := secrets.ObjectStore; (store.AccessKey == "") != (store.SecretKey == "") {
+		return Secrets{}, errors.New("objectStore: set both accessKey and secretKey, or neither")
+	}
+	return secrets, nil
 }
 
 // hostName matches a DNS name. The external address ends up in a shell command

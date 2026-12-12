@@ -1,26 +1,17 @@
 package s3store
 
 import (
-	"context"
-	"encoding/json"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
-	"github.com/google/uuid"
 
 	"github.com/kubescape/multi-cluster-hub/internal/hub"
 	"github.com/kubescape/multi-cluster-hub/internal/hub/hubtest"
-)
-
-// The tests run against the S3-compatible store of settingsFile. endpointEnv overrides its address on a developer's machine.
-const (
-	settingsFile = "testdata/store.json"
-	endpointEnv  = "HUB_TEST_S3_ENDPOINT"
+	"github.com/kubescape/multi-cluster-hub/internal/s3store/s3storetest"
 )
 
 func TestStore(t *testing.T) {
@@ -89,63 +80,48 @@ func TestForeignKeyFailsListAndIsPurged(t *testing.T) {
 	}
 }
 
+func TestOpen(t *testing.T) {
+	bucket := s3storetest.NewBucket(t)
+	ctx := t.Context()
+	key := hub.ObjectKey{Cluster: "a", Kind: pods, Namespace: "default", Name: "web"}
+
+	t.Run("without an access key", func(t *testing.T) {
+		opts := options(bucket)
+		opts.AccessKey, opts.SecretKey = "", ""
+		store, err := Open(ctx, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Put(ctx, key, []byte(`{}`)); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := store.Get(ctx, key); err != nil || string(got) != `{}` {
+			t.Errorf("Get() = %s, %v", got, err)
+		}
+	})
+
+	t.Run("missing bucket", func(t *testing.T) {
+		opts := options(bucket)
+		opts.Bucket += "-missing"
+		if _, err := Open(ctx, opts); err == nil || !strings.Contains(err.Error(), "does not exist") {
+			t.Errorf("Open() error = %v, want one that says the bucket does not exist", err)
+		}
+	})
+}
+
+func options(bucket s3storetest.Bucket) Options {
+	return Options{
+		Endpoint: bucket.Endpoint, Region: bucket.Region, Bucket: bucket.Name,
+		AccessKey: bucket.AccessKey, SecretKey: bucket.SecretKey,
+	}
+}
+
 // newStore returns a store on a new bucket, which is removed when the test ends.
 func newStore(t *testing.T) *Store {
 	t.Helper()
-	endpoint := storeEndpoint(t)
-	client := s3.New(s3.Options{
-		BaseEndpoint: &endpoint,
-		Region:       "us-east-1",
-		UsePathStyle: true,
-		Credentials: aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
-			return aws.Credentials{AccessKeyID: "hub-test", SecretAccessKey: "hub-test"}, nil
-		}),
-	})
-	bucket := "hub-test-" + uuid.NewString()
-	if _, err := client.CreateBucket(t.Context(), &s3.CreateBucketInput{Bucket: &bucket}); err != nil {
-		t.Fatalf("These tests need an S3-compatible store at %s; the README shows how to start one. Create bucket: %v", endpoint, err)
-	}
-	t.Cleanup(func() { removeBucket(t, client, bucket) })
-	return New(client, bucket)
-}
-
-func storeEndpoint(t *testing.T) string {
-	t.Helper()
-	if endpoint := os.Getenv(endpointEnv); endpoint != "" {
-		return endpoint
-	}
-	raw, err := os.ReadFile(settingsFile)
+	store, err := Open(t.Context(), options(s3storetest.NewBucket(t)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var settings struct{ Endpoint string }
-	if err := json.Unmarshal(raw, &settings); err != nil {
-		t.Fatalf("%s: %v", settingsFile, err)
-	}
-	if settings.Endpoint == "" {
-		t.Fatalf("%s has no endpoint", settingsFile)
-	}
-	return settings.Endpoint
-}
-
-func removeBucket(t *testing.T, client *s3.Client, bucket string) {
-	t.Helper()
-	// The test's own context is already cancelled during cleanup.
-	ctx := context.Background()
-	pages := s3.NewListObjectsV2Paginator(client, &s3.ListObjectsV2Input{Bucket: &bucket})
-	for pages.HasMorePages() {
-		page, err := pages.NextPage(ctx)
-		if err != nil {
-			t.Errorf("list bucket %s: %v", bucket, err)
-			return
-		}
-		for _, object := range page.Contents {
-			if _, err := client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: &bucket, Key: object.Key}); err != nil {
-				t.Errorf("delete %s: %v", aws.ToString(object.Key), err)
-			}
-		}
-	}
-	if _, err := client.DeleteBucket(ctx, &s3.DeleteBucketInput{Bucket: &bucket}); err != nil {
-		t.Errorf("delete bucket %s: %v", bucket, err)
-	}
+	return store
 }

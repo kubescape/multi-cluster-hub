@@ -10,6 +10,7 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/kubescape/backend v0.0.40
 	github.com/kubescape/go-logger v0.0.35
+	github.com/kubescape/storage v0.0.290
 	github.com/kubescape/synchronizer v0.0.196
 	modernc.org/sqlite v1.61.0
 )
@@ -110,7 +111,6 @@ require (
 	github.com/json-iterator/go v1.1.12 // indirect
 	github.com/klauspost/compress v1.20.2 // indirect
 	github.com/kubescape/k8s-interface v0.0.214 // indirect
-	github.com/kubescape/storage v0.0.290 // indirect
 	github.com/mackerelio/go-osstat v0.2.5 // indirect
 	github.com/mattn/go-colorable v0.1.16 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect

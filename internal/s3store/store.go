@@ -17,7 +17,7 @@ import (
 // maxPageSize is the most keys S3 lists, and deletes, in one request.
 const maxPageSize = 1000
 
-// Store is a hub.BlobStore on one bucket. The bucket must exist.
+// Store is a hub.BlobStore on one bucket.
 type Store struct {
 	client   *s3.Client
 	bucket   string
@@ -26,8 +26,44 @@ type Store struct {
 
 var _ hub.BlobStore = (*Store)(nil)
 
-func New(client *s3.Client, bucket string) *Store {
-	return &Store{client: client, bucket: bucket, pageSize: maxPageSize}
+type Options struct {
+	// Endpoint is the address of an S3-compatible store. Empty means AWS S3.
+	Endpoint string
+	Region   string
+	Bucket   string
+	// Without an access key the requests are not signed.
+	AccessKey string
+	SecretKey string
+}
+
+// Open returns the store on a bucket, which must exist: the hub does not create it.
+func Open(ctx context.Context, opts Options) (*Store, error) {
+	options := s3.Options{
+		Region:      opts.Region,
+		Credentials: aws.AnonymousCredentials{},
+		// Some S3-compatible stores reject the checksums that the SDK adds by default.
+		RequestChecksumCalculation: aws.RequestChecksumCalculationWhenRequired,
+		ResponseChecksumValidation: aws.ResponseChecksumValidationWhenRequired,
+	}
+	if opts.AccessKey != "" {
+		options.Credentials = aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
+			return aws.Credentials{AccessKeyID: opts.AccessKey, SecretAccessKey: opts.SecretKey}, nil
+		})
+	}
+	if opts.Endpoint != "" {
+		options.BaseEndpoint = &opts.Endpoint
+		// A store behind one address has no host name per bucket.
+		options.UsePathStyle = true
+	}
+	client := s3.New(options)
+	if _, err := client.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: &opts.Bucket}); err != nil {
+		var missing *types.NotFound
+		if errors.As(err, &missing) {
+			return nil, fmt.Errorf("bucket %q does not exist; create it before the hub starts", opts.Bucket)
+		}
+		return nil, fmt.Errorf("bucket %q: %w", opts.Bucket, err)
+	}
+	return &Store{client: client, bucket: opts.Bucket, pageSize: maxPageSize}, nil
 }
 
 func (s *Store) Put(ctx context.Context, key hub.ObjectKey, object []byte) error {

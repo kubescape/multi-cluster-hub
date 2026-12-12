@@ -2,6 +2,10 @@
   "listenAddress": ":8080",
   "externalAddress": "http://localhost:8080",
   "databasePath": "hub.db",
+  "objectStore": {
+    "endpoint": "http://127.0.0.1:8333",
+    "bucket": "kubescape-hub"
+  },
   "logLevel": "info",
   "loggerName": "zap"
 }

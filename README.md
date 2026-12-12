@@ -7,23 +7,29 @@ to the hub via a synchronizer, and the hub presents an aggregated,
 latest-state view across the fleet.
 
 This repository is work in progress. Member clusters can be added and can
-connect, and the hub shows whether they are connected. The hub does not store
-their data yet, so the UI pages with a **sample data** badge show invented
-numbers.
+connect, and the hub stores the objects that they send in full. It does not
+apply later changes yet, and the UI pages with a **sample data** badge show
+invented numbers.
 
 ## Running the service
 
+The hub keeps the objects of the member clusters in an S3 bucket, which must
+exist. Locally, [SeaweedFS](https://github.com/seaweedfs/seaweedfs) is enough:
+
 ```
-go run ./cmd/multi-cluster-hub -config configuration/config.json
+podman run -d --rm --name hub-test-s3 -p 127.0.0.1:8333:8333 docker.io/chrislusf/seaweedfs:4.57 server -s3
+curl -X PUT http://127.0.0.1:8333/kubescape-hub
+go run ./cmd/multi-cluster-hub -config configuration/config.json -secret-config configuration/secret-config.json
 ```
 
 The UI is then at http://localhost:8080/. It is plain HTML, CSS and JavaScript
 in [ui/](ui/), with no build step, and it is embedded in the hub binary.
 
-The static configuration comes from a JSON file. The default path is
-`/etc/config/config.json`; [configuration/config.json](configuration/config.json)
-is a sample. Environment variables are only for local tweaks: `KS_LOGGER_NAME`
-and `KS_LOGGER_LEVEL` override the log settings of the file.
+The static configuration comes from two JSON files, with samples in
+[configuration/](configuration/). `/etc/config/config.json` holds the plain
+settings. `/etc/secret-config/config.json` holds the secrets, such as the keys
+of the object store. Environment variables are only for local tweaks:
+`KS_LOGGER_NAME` and `KS_LOGGER_LEVEL` override the log settings of the file.
 
 For debugging, set `syncDebugLogPath` in the config file. The hub then appends
 every synchronizer message it receives and sends to that file, one JSON line
@@ -46,16 +52,9 @@ gateway in front of the hub must then do three things:
 
 ## Tests
 
-The tests of the object store run against a real S3-compatible store and fail
-without one. [SeaweedFS](https://github.com/seaweedfs/seaweedfs) is enough:
-
-```
-podman run -d --rm --name hub-test-s3 -p 127.0.0.1:8333:8333 docker.io/chrislusf/seaweedfs:4.57 server -s3
-go test -race ./...
-```
-
-The store's address is in
-[internal/s3store/testdata/store.json](internal/s3store/testdata/store.json).
+`go test -race ./...` needs the store of "Running the service" and fails
+without it. The store's address is in
+[internal/s3store/s3storetest/store.json](internal/s3store/s3storetest/store.json).
 `HUB_TEST_S3_ENDPOINT` overrides it as a local tweak. Each test uses a bucket
 of its own and removes it.
 
@@ -65,11 +64,11 @@ of its own and removes it.
 go test -tags e2e -count=1 ./e2e
 ```
 
-The tests need `helm`, `kubectl` and the cluster of the current kube context.
-Each starts the hub on this machine and adds a cluster. It then runs the Helm
-command the hub returns, with the chart of a `helm-charts` checkout next to
-this repository, and uninstalls the release at the end. They refuse to run when
-the cluster already has a `kubescape` release.
+The tests need `helm`, `kubectl`, the same store and the cluster of the current
+kube context. Each starts the hub on this machine and adds a cluster. It then
+runs the Helm command the hub returns, with the chart of a `helm-charts`
+checkout next to this repository, and uninstalls the release at the end. They
+refuse to run when the cluster already has a `kubescape` release.
 
 - `TestMemberClusterConnects` waits until the cluster shows as Connected.
 - `TestRealClientFollowsTheContract` checks what the in-cluster synchronizer

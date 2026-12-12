@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/kubescape/multi-cluster-hub/internal/s3store/s3storetest"
 )
 
 var (
@@ -82,15 +84,29 @@ func outboundIP(t *testing.T) string {
 
 // hubProcess is the hub binary running on this machine.
 type hubProcess struct {
-	url        string
-	binary     string
-	configPath string
-	output     *os.File
-	cmd        *exec.Cmd
+	url              string
+	binary           string
+	configPath       string
+	secretConfigPath string
+	output           *os.File
+	cmd              *exec.Cmd
 }
 
-// startHub builds the hub and runs it on a free port of this machine. With
-// syncLog set, the hub's debug mode writes every sync message to that file.
+// writeJSON writes a config file that only this user can read.
+func writeJSON(t *testing.T, path string, content any) {
+	t.Helper()
+	raw, err := json.Marshal(content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// startHub builds the hub and runs it on a free port of this machine, with a
+// bucket of its own in the test store. With syncLog set, the hub's debug mode
+// writes every sync message to that file.
 func startHub(t *testing.T, syncLog string) *hubProcess {
 	t.Helper()
 	host := *hubHost
@@ -98,7 +114,11 @@ func startHub(t *testing.T, syncLog string) *hubProcess {
 		host = outboundIP(t)
 	}
 	dir := t.TempDir()
-	hub := &hubProcess{binary: filepath.Join(dir, "multi-cluster-hub"), configPath: filepath.Join(dir, "config.json")}
+	hub := &hubProcess{
+		binary:           filepath.Join(dir, "multi-cluster-hub"),
+		configPath:       filepath.Join(dir, "config.json"),
+		secretConfigPath: filepath.Join(dir, "secret-config.json"),
+	}
 	if out, err := exec.Command("go", "build", "-o", hub.binary, "../cmd/multi-cluster-hub").CombinedOutput(); err != nil {
 		t.Fatalf("cannot build the hub: %v\n%s", err, out)
 	}
@@ -111,10 +131,12 @@ func startHub(t *testing.T, syncLog string) *hubProcess {
 	listener.Close()
 	hub.url = "http://" + address
 
-	settings := map[string]string{
+	bucket := s3storetest.NewBucket(t)
+	settings := map[string]any{
 		"listenAddress":   address,
 		"externalAddress": hub.url,
 		"databasePath":    filepath.Join(dir, "hub.db"),
+		"objectStore":     map[string]string{"endpoint": bucket.Endpoint, "region": bucket.Region, "bucket": bucket.Name},
 		"logLevel":        "info",
 		"loggerName":      "zap",
 	}
@@ -123,13 +145,10 @@ func startHub(t *testing.T, syncLog string) *hubProcess {
 			t.Fatal(err)
 		}
 	}
-	config, err := json.Marshal(settings)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(hub.configPath, config, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeJSON(t, hub.configPath, settings)
+	writeJSON(t, hub.secretConfigPath, map[string]any{
+		"objectStore": map[string]string{"accessKey": bucket.AccessKey, "secretKey": bucket.SecretKey},
+	})
 	outputPath := filepath.Join(dir, "hub.log")
 	if hub.output, err = os.Create(outputPath); err != nil {
 		t.Fatal(err)
@@ -149,7 +168,7 @@ func startHub(t *testing.T, syncLog string) *hubProcess {
 
 func (h *hubProcess) start(t *testing.T) {
 	t.Helper()
-	h.cmd = exec.Command(h.binary, "-config", h.configPath)
+	h.cmd = exec.Command(h.binary, "-config", h.configPath, "-secret-config", h.secretConfigPath)
 	h.cmd.Stdout, h.cmd.Stderr = h.output, h.output
 	if err := h.cmd.Start(); err != nil {
 		t.Fatal(err)

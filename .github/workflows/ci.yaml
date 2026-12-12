@@ -25,7 +25,7 @@ jobs:
       # The e2e tag only makes vet compile the e2e tests. They need a cluster and do not run here.
       - run: go vet -tags e2e ./...
       # A service container cannot take the "server -s3" arguments, so the store starts here.
-      # The address is the one in internal/s3store/testdata/store.json.
+      # The address is the one in internal/s3store/s3storetest/store.json.
       - name: Start an S3-compatible store
         run: |
           docker run -d -p 127.0.0.1:8333:8333 chrislusf/seaweedfs:4.57 server -s3

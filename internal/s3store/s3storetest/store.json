@@ -1,0 +1,6 @@
+{
+  "endpoint": "http://127.0.0.1:8333",
+  "region": "us-east-1",
+  "accessKey": "hub-test",
+  "secretKey": "hub-test"
+}

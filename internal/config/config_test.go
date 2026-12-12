@@ -3,29 +3,42 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
 func TestLoad(t *testing.T) {
-	defaults := Config{ListenAddress: ":8080", DatabasePath: "/data/hub.db", LogLevel: "info", LoggerName: "zap"}
+	defaults := Config{
+		ListenAddress: ":8080", DatabasePath: "/data/hub.db", LogLevel: "info", LoggerName: "zap",
+		ObjectStore: ObjectStore{Region: "us-east-1", Bucket: "hub"},
+	}
+	const bucket = `"objectStore": {"bucket": "hub"}`
 	tests := []struct {
 		name    string
 		content string
 		want    Config
 		wantErr bool
 	}{
-		{name: "defaults", content: `{}`, want: defaults},
+		{name: "defaults", content: `{` + bucket + `}`, want: defaults},
 		{
-			name:    "overrides",
-			content: `{"listenAddress": "127.0.0.1:9000", "externalAddress": "hub.example.com", "databasePath": "hub.db", "logLevel": "debug", "loggerName": "pretty", "syncDebugLogPath": "sync.log"}`,
-			want:    Config{ListenAddress: "127.0.0.1:9000", ExternalAddress: "hub.example.com", DatabasePath: "hub.db", LogLevel: "debug", LoggerName: "pretty", SyncDebugLogPath: "sync.log"},
+			name: "overrides",
+			content: `{"listenAddress": "127.0.0.1:9000", "externalAddress": "hub.example.com", "databasePath": "hub.db", "logLevel": "debug", "loggerName": "pretty", "syncDebugLogPath": "sync.log",
+				"objectStore": {"endpoint": "http://127.0.0.1:8333", "region": "eu-west-1", "bucket": "objects"}}`,
+			want: Config{
+				ListenAddress: "127.0.0.1:9000", ExternalAddress: "hub.example.com", DatabasePath: "hub.db", LogLevel: "debug", LoggerName: "pretty", SyncDebugLogPath: "sync.log",
+				ObjectStore: ObjectStore{Endpoint: "http://127.0.0.1:8333", Region: "eu-west-1", Bucket: "objects"},
+			},
 		},
-		{name: "missing port", content: `{"listenAddress": "localhost"}`, wantErr: true},
-		{name: "empty database path", content: `{"databasePath": ""}`, wantErr: true},
-		{name: "external address with a query", content: `{"externalAddress": "https://hub.example.com?x=1"}`, wantErr: true},
-		{name: "unknown level", content: `{"logLevel": "loud"}`, wantErr: true},
-		{name: "unknown logger", content: `{"loggerName": "fancy"}`, wantErr: true},
-		{name: "unknown field", content: `{"listenAdress": ":9000"}`, wantErr: true},
+		{name: "missing port", content: `{"listenAddress": "localhost", ` + bucket + `}`, wantErr: true},
+		{name: "empty database path", content: `{"databasePath": "", ` + bucket + `}`, wantErr: true},
+		{name: "external address with a query", content: `{"externalAddress": "https://hub.example.com?x=1", ` + bucket + `}`, wantErr: true},
+		{name: "unknown level", content: `{"logLevel": "loud", ` + bucket + `}`, wantErr: true},
+		{name: "unknown logger", content: `{"loggerName": "fancy", ` + bucket + `}`, wantErr: true},
+		{name: "unknown field", content: `{"listenAdress": ":9000", ` + bucket + `}`, wantErr: true},
+		{name: "no bucket", content: `{}`, wantErr: true},
+		{name: "empty region", content: `{"objectStore": {"bucket": "hub", "region": ""}}`, wantErr: true},
+		{name: "object store endpoint without a scheme", content: `{"objectStore": {"bucket": "hub", "endpoint": "127.0.0.1:8333"}}`, wantErr: true},
+		{name: "access key in the plain file", content: `{"objectStore": {"bucket": "hub", "accessKey": "x"}}`, wantErr: true},
 		{name: "not JSON", content: `listenAddress: :9000`, wantErr: true},
 	}
 	for _, tt := range tests {
@@ -48,6 +61,47 @@ func TestLoad(t *testing.T) {
 func TestLoadMissingFile(t *testing.T) {
 	if _, err := Load(filepath.Join(t.TempDir(), "config.json")); err == nil {
 		t.Fatal("Load() error = nil, want an error for a missing file")
+	}
+}
+
+func TestLoadSecrets(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		want    Secrets
+		wantErr bool
+	}{
+		{name: "no secrets", content: `{}`},
+		{
+			name:    "object store keys",
+			content: `{"objectStore": {"accessKey": "id", "secretKey": "s3cr3t"}}`,
+			want:    Secrets{ObjectStore: ObjectStoreSecrets{AccessKey: "id", SecretKey: "s3cr3t"}},
+		},
+		{name: "access key alone", content: `{"objectStore": {"accessKey": "id"}}`, wantErr: true},
+		{name: "secret key alone", content: `{"objectStore": {"secretKey": "s3cr3t"}}`, wantErr: true},
+		{name: "unknown field", content: `{"objectStore": {"bucket": "hub"}}`, wantErr: true},
+		{name: "secret that is not a string", content: `{"objectStore": {"accessKey": "id", "secretKey": 53173}}`, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config.json")
+			if err := os.WriteFile(path, []byte(tt.content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			secrets, err := LoadSecrets(path)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("LoadSecrets() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if secrets != tt.want {
+				t.Errorf("LoadSecrets() = %+v, want %+v", secrets, tt.want)
+			}
+			if err != nil && (strings.Contains(err.Error(), "53173") || strings.Contains(err.Error(), "s3cr3t")) {
+				t.Errorf("LoadSecrets() error shows a secret: %v", err)
+			}
+		})
+	}
+	if _, err := LoadSecrets(filepath.Join(t.TempDir(), "config.json")); err == nil {
+		t.Error("LoadSecrets() error = nil, want an error for a missing file")
 	}
 }
 
