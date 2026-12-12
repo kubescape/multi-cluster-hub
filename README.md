@@ -7,9 +7,9 @@ to the hub via a synchronizer, and the hub presents an aggregated,
 latest-state view across the fleet.
 
 This repository is work in progress. Member clusters can be added and can
-connect, and the hub stores the objects that they send in full. It does not
-apply later changes yet, and the UI pages with a **sample data** badge show
-invented numbers.
+connect, and the hub stores the objects that they announce or send in full. It
+does not apply later changes yet, and the UI pages with a **sample data** badge
+show invented numbers.
 
 ## Running the service
 
@@ -72,8 +72,8 @@ refuse to run when the cluster already has a `kubescape` release.
 
 - `TestMemberClusterConnects` waits until the cluster shows as Connected.
 - `TestRealClientFollowsTheContract` checks what the in-cluster synchronizer
-  sends, in the hub's debug log. It creates, changes and deletes config maps in
-  a namespace of its own, and restarts its hub once.
+  sends and what the hub asks for, in the hub's debug log. It creates, changes
+  and deletes config maps in a namespace of its own, and restarts its hub once.
 
 The flags `-chart`, `-hub-host`, `-connect-timeout` and `-sync-debug-log` go
 after `./e2e`.

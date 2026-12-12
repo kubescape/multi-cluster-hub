@@ -37,21 +37,37 @@ type syncRecord struct {
 		Checksum        string
 		Object          string
 		Patch           string
+		BaseObject      string
 	}
 }
 
-func (r syncRecord) is(event domain.Event) bool {
-	return r.Direction == "received" && r.Message.Event != nil && *r.Message.Event == event
+func (r syncRecord) event(direction string, event domain.Event) bool {
+	return r.Direction == direction && r.Message.Event != nil && *r.Message.Event == event
 }
 
-// about tells whether the client sent event for the config map name of the probe namespace.
-func (r syncRecord) about(event domain.Event, name string) bool {
+func (r syncRecord) is(event domain.Event) bool {
+	return r.event("received", event)
+}
+
+// configMap tells whether the message is for the config map name of the probe namespace.
+func (r syncRecord) configMap(name string) bool {
 	m := r.Message
-	return r.is(event) && m.Kind != nil && m.Kind.Resource == "configmaps" && m.Namespace == probeNamespace && m.Name == name
+	return m.Kind != nil && m.Kind.Resource == "configmaps" && m.Namespace == probeNamespace && m.Name == name
+}
+
+// about tells whether the client sent event for the config map.
+func (r syncRecord) about(event domain.Event, name string) bool {
+	return r.is(event) && r.configMap(name)
+}
+
+// asksFor tells whether the hub asked the client for the config map.
+func (r syncRecord) asksFor(name string) bool {
+	return r.event("sent", domain.EventGetObject) && r.configMap(name)
 }
 
 // The real in-cluster synchronizer sends what the hub relies on: it announces
-// objects, sends changes and deletions, and keeps quiet after a reconnect.
+// objects, answers the hub's requests for them, sends changes and deletions,
+// and keeps quiet after a reconnect.
 func TestRealClientFollowsTheContract(t *testing.T) {
 	logPath := *syncDebugLog
 	if logPath == "" {
@@ -93,13 +109,18 @@ func TestRealClientFollowsTheContract(t *testing.T) {
 	if announced.Message.Checksum == "" {
 		t.Error("the announcement has no checksum")
 	}
+	// The hub lacks the object and asks for it without a base object.
+	request := received("the hub's request for the announced object", func(r syncRecord) bool { return r.asksFor("existing") })
+	if request.Message.BaseObject != "" {
+		t.Errorf("the request carries the base object %q, want none", request.Message.BaseObject)
+	}
+	received("the announced object", func(r syncRecord) bool { return r.about(domain.EventPutObject, "existing") })
 
 	mustKubectl(t, "create", "configmap", "added", "--namespace", probeNamespace, "--from-literal=key=1")
 	received("the announcement of a new object", func(r syncRecord) bool { return r.about(domain.EventNewChecksum, "added") })
 
-	// The client has nothing to make a patch against yet, so it sends the object.
-	setKey("added", "2")
-	put := received("the first change as a whole object", func(r syncRecord) bool { return r.about(domain.EventPutObject, "added") })
+	// The client never sent this object, so it answers the hub's request with the whole object.
+	put := received("the new object as a whole", func(r syncRecord) bool { return r.about(domain.EventPutObject, "added") })
 	var object struct {
 		Metadata map[string]any
 		Data     map[string]string
@@ -107,16 +128,17 @@ func TestRealClientFollowsTheContract(t *testing.T) {
 	if err := json.Unmarshal([]byte(put.Message.Object), &object); err != nil {
 		t.Fatalf("the object is not JSON: %v", err)
 	}
-	if object.Data["key"] != "2" {
-		t.Errorf("the object has key %q, want 2", object.Data["key"])
+	if object.Data["key"] != "1" {
+		t.Errorf("the object has key %q, want 1", object.Data["key"])
 	}
 	if _, ok := object.Metadata["managedFields"]; ok {
 		t.Error("the object still has its managed fields")
 	}
 
-	setKey("added", "3")
-	patch := received("the second change as a patch", func(r syncRecord) bool { return r.about(domain.EventPatchObject, "added") })
-	if !strings.Contains(patch.Message.Patch, `"key":"3"`) || patch.Message.Checksum == "" {
+	// From now on the client sends changes as patches against the object it sent before.
+	setKey("added", "2")
+	patch := received("a change as a patch", func(r syncRecord) bool { return r.about(domain.EventPatchObject, "added") })
+	if !strings.Contains(patch.Message.Patch, `"key":"2"`) || patch.Message.Checksum == "" {
 		t.Errorf("patch = %q with checksum %q, want the new key and a checksum", patch.Message.Patch, patch.Message.Checksum)
 	}
 

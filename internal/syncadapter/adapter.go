@@ -20,7 +20,7 @@ const touchInterval = 10 * time.Second
 
 // Adapter turns the messages of one sync connection into Ingester calls and
 // reports the connection to the Registry.
-// The hub is read-only: it never sends an object to a member cluster.
+// The hub is read-only: it asks a member cluster for objects and never sends one.
 type Adapter struct {
 	ingester  hub.Ingester
 	registry  hub.Registry
@@ -110,10 +110,28 @@ func (a *Adapter) DeleteObject(ctx context.Context, id domain.KindName) error {
 	return a.ingester.Delete(ctx, key)
 }
 
-// VerifyObject does not ask for missing or changed objects yet.
-func (a *Adapter) VerifyObject(ctx context.Context, _ domain.KindName, _ string) error {
+// VerifyObject asks the cluster for an object that the hub lacks or holds in another version.
+func (a *Adapter) VerifyObject(ctx context.Context, id domain.KindName, checksum string) error {
 	a.heard(ctx)
-	return nil
+	key, err := a.key(id)
+	if err != nil {
+		return err
+	}
+	meta, err := a.ingester.Stat(ctx, key)
+	switch {
+	case errors.Is(err, hub.ErrNotFound):
+		return a.callbacks.GetObject(ctx, id, nil)
+	case err != nil:
+		return err
+	case meta.Checksum == checksum:
+		return nil
+	}
+	// The cluster answers with a patch against the base, so the base must be the hub's copy.
+	base, err := a.ingester.Get(ctx, key)
+	if err != nil && !errors.Is(err, hub.ErrNotFound) {
+		return err
+	}
+	return a.callbacks.GetObject(ctx, id, base)
 }
 
 // PatchObject does not apply patches yet.

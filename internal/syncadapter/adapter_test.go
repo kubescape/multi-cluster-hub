@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -21,6 +22,7 @@ import (
 	"github.com/kubescape/multi-cluster-hub/internal/server"
 	"github.com/kubescape/multi-cluster-hub/internal/sqlstore"
 	"github.com/kubescape/multi-cluster-hub/internal/syncadapter"
+	storageutils "github.com/kubescape/storage/pkg/utils"
 	"github.com/kubescape/synchronizer/adapters"
 	"github.com/kubescape/synchronizer/core"
 	"github.com/kubescape/synchronizer/domain"
@@ -28,24 +30,53 @@ import (
 
 const waitTimeout = 5 * time.Second
 
-// recordingIngester records puts and deletes. Any other call panics: the
-// embedded interface is nil.
+// recordingIngester records puts and deletes, and answers Stat and Get from the
+// puts. Any other call panics: the embedded interface is nil.
 type recordingIngester struct {
 	hub.Ingester
 	mu      sync.Mutex
 	objects map[hub.ObjectKey][]byte
+	puts    map[hub.ObjectKey]int
 	deleted []hub.ObjectKey
+	statErr error
 }
 
 func newRecordingIngester() *recordingIngester {
-	return &recordingIngester{objects: map[hub.ObjectKey][]byte{}}
+	return &recordingIngester{objects: map[hub.ObjectKey][]byte{}, puts: map[hub.ObjectKey]int{}}
 }
 
 func (g *recordingIngester) Put(_ context.Context, key hub.ObjectKey, object []byte) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.objects[key] = bytes.Clone(object)
+	g.puts[key]++
 	return nil
+}
+
+func (g *recordingIngester) Stat(_ context.Context, key hub.ObjectKey) (hub.ObjectMeta, error) {
+	object, ok := g.object(key)
+	switch {
+	case g.statErr != nil:
+		return hub.ObjectMeta{}, g.statErr
+	case !ok:
+		return hub.ObjectMeta{}, hub.ErrNotFound
+	}
+	checksum, err := storageutils.CanonicalHash(object)
+	return hub.ObjectMeta{Key: key, Checksum: checksum}, err
+}
+
+func (g *recordingIngester) Get(_ context.Context, key hub.ObjectKey) ([]byte, error) {
+	object, ok := g.object(key)
+	if !ok {
+		return nil, hub.ErrNotFound
+	}
+	return object, nil
+}
+
+func (g *recordingIngester) putCount(key hub.ObjectKey) int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.puts[key]
 }
 
 func (g *recordingIngester) Delete(_ context.Context, key hub.ObjectKey) error {
@@ -207,14 +238,69 @@ func TestAdapterRejects(t *testing.T) {
 	}
 }
 
-func TestAdapterDoesNotHandleVerifyAndPatchYet(t *testing.T) {
-	// Any ingester call but put and delete would panic.
+func TestAdapterVerifiesAnnouncedChecksums(t *testing.T) {
+	ingester := newRecordingIngester()
+	adapter, ctx, cluster, _ := newAdapter(t, ingester)
+	type request struct {
+		name string
+		base string
+	}
+	var requests []request
+	adapter.RegisterCallbacks(ctx, domain.Callbacks{GetObject: func(_ context.Context, id domain.KindName, base []byte) error {
+		requests = append(requests, request{name: id.Name, base: string(base)})
+		return nil
+	}})
+
+	const stored = `{"metadata":{"name":"held"},"data":{"key":"1"}}`
+	held := domain.KindName{Kind: &configMaps, Namespace: "default", Name: "held"}
+	key := hub.ObjectKey{Cluster: cluster, Kind: hub.Kind{Version: "v1", Resource: "configmaps"}, Namespace: "default", Name: "held"}
+	if err := ingester.Put(ctx, key, []byte(stored)); err != nil {
+		t.Fatal(err)
+	}
+	same, err := storageutils.CanonicalHash([]byte(stored))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name     string
+		id       domain.KindName
+		checksum string
+		want     []request
+	}{
+		{name: "same checksum", id: held, checksum: same},
+		{name: "another checksum", id: held, checksum: "another", want: []request{{name: "held", base: stored}}},
+		{name: "object the hub lacks", id: domain.KindName{Kind: &configMaps, Namespace: "default", Name: "new"}, checksum: same, want: []request{{name: "new"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			requests = nil
+			if err := adapter.VerifyObject(ctx, tt.id, tt.checksum); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(requests, tt.want) {
+				t.Errorf("object requests = %+v, want %+v", requests, tt.want)
+			}
+		})
+	}
+
+	requests = nil
+	ingester.statErr = errors.New("store failure")
+	if err := adapter.VerifyObject(ctx, held, "another"); !errors.Is(err, ingester.statErr) {
+		t.Errorf("VerifyObject() with a failing store = %v, want the store's error", err)
+	}
+	if err := adapter.VerifyObject(ctx, domain.KindName{Namespace: "default", Name: "held"}, same); err == nil {
+		t.Error("VerifyObject() without a kind succeeded")
+	}
+	if len(requests) != 0 {
+		t.Errorf("object requests after failures = %+v, want none", requests)
+	}
+}
+
+func TestAdapterDoesNotApplyPatchesYet(t *testing.T) {
+	// Any ingester call but put, delete, stat and get would panic.
 	adapter, ctx, _, _ := newAdapter(t, newRecordingIngester())
 	id := domain.KindName{Kind: &configMaps, Namespace: "default", Name: "demo"}
-
-	if err := adapter.VerifyObject(ctx, id, "abc"); err != nil {
-		t.Errorf("VerifyObject() = %v", err)
-	}
 	if err := adapter.PatchObject(ctx, id, "abc", []byte(`{}`)); err != nil {
 		t.Errorf("PatchObject() = %v", err)
 	}
@@ -324,6 +410,53 @@ func TestTwoClustersStayApart(t *testing.T) {
 		if !s.cluster(t, cluster).Connected {
 			t.Errorf("cluster %s is not connected", cluster)
 		}
+	}
+}
+
+// A member cluster announces objects by checksum. The hub asks for the ones it
+// lacks, over the real handler and the synchronizer's own client core, and does
+// not ask again for an object it holds.
+func TestAnnouncedObjectsAreFetchedOnce(t *testing.T) {
+	s := newStores(t)
+	ingester := newRecordingIngester()
+	hubURL := hubWith(t, s, ingester)
+	account, accessKey := s.register(t, "prod")
+	ctx := identityContext(t, account, "prod")
+	newConn := func() (net.Conn, error) { return dial(ctx, hubURL, account, accessKey, "prod") }
+	conn, err := newConn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	clientAdapter := adapters.NewMockAdapter(true)
+	client, err := core.NewSynchronizerClient(ctx, []adapters.Adapter{clientAdapter}, conn, newConn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = client.Start(ctx) }()
+	t.Cleanup(func() { _ = client.Stop(ctx) })
+
+	announce := func(name string) hub.ObjectKey {
+		t.Helper()
+		id := domain.KindName{Kind: &configMaps, Namespace: "default", Name: name}
+		object := []byte(`{"metadata":{"name":"` + name + `","namespace":"default"}}`)
+		if err := clientAdapter.TestCallVerifyObject(ctx, id, object); err != nil {
+			t.Fatal(err)
+		}
+		return hub.ObjectKey{Cluster: account, Kind: hub.Kind{Version: "v1", Resource: "configmaps"}, Namespace: "default", Name: name}
+	}
+	fetched := func(key hub.ObjectKey) {
+		t.Helper()
+		eventually(t, key.Name+" reaches the ingester", func() bool { return ingester.putCount(key) > 0 })
+	}
+
+	first := announce("first")
+	fetched(first)
+	announce("first")
+	// The hub handles the messages of a connection in order: once the second
+	// object is there, the repeated announcement has been handled too.
+	fetched(announce("second"))
+	if got := ingester.putCount(first); got != 1 {
+		t.Errorf("the hub received the first object %d times, want once", got)
 	}
 }
 
