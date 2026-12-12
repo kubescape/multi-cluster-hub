@@ -37,7 +37,7 @@ func rowNames(t *testing.T, index hub.Index, cluster hub.ClusterID, table string
 		if row.Table != table {
 			t.Errorf("Rows(%q) returned a row of table %q", table, row.Table)
 		}
-		result[i], _ = row.Values["name"].(string)
+		result[i], _ = row.Values["label"].(string)
 	}
 	slices.Sort(result)
 	return result
@@ -88,8 +88,8 @@ func Index(t *testing.T, newIndex func(t *testing.T) hub.Index) {
 	t.Run("rows follow their object", func(t *testing.T) {
 		index, ctx := newIndex(t), t.Context()
 		web, db, other := key("a", pods, "default", "web"), key("a", pods, "default", "db"), key("b", pods, "default", "web")
-		row := func(table, name string) hub.Row {
-			return hub.Row{Table: table, Values: map[string]any{"name": name, "count": int64(3)}}
+		row := func(table, label string) hub.Row {
+			return hub.Row{Table: table, Values: map[string]any{"label": label, "count": int64(3)}}
 		}
 		noError(t, index.Upsert(ctx, meta(web, "sum", "1"), []hub.Row{row("t1", "web"), row("t2", "web")}))
 		noError(t, index.Upsert(ctx, meta(db, "sum", "1"), []hub.Row{row("t1", "db")}))
@@ -121,7 +121,7 @@ func Index(t *testing.T, newIndex func(t *testing.T) hub.Index) {
 	t.Run("delete and purge", func(t *testing.T) {
 		index, ctx := newIndex(t), t.Context()
 		inA, inB := key("a", pods, "default", "web"), key("b", pods, "default", "web")
-		rows := []hub.Row{{Table: "t1", Values: map[string]any{"name": "web"}}}
+		rows := []hub.Row{{Table: "t1", Values: map[string]any{"label": "web"}}}
 		noError(t, index.Upsert(ctx, meta(inA, "sum", "1"), rows))
 		noError(t, index.Upsert(ctx, meta(inB, "sum", "1"), rows))
 

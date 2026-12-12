@@ -42,8 +42,10 @@ type ObjectMeta struct {
 	SyncedAt        time.Time
 }
 
-// Row is one record of a table derived from an object.
-// Values hold string, int64, float64, bool, or time.Time.
+// Row is one record of a table derived from an object. Values maps a column to a string,
+// int64, float64, bool, or time.Time; a time comes back in UTC, cut to the microsecond.
+// The index stores the object's key with every row, so no value can be named
+// cluster_id, api_group, api_version, resource, namespace, or name.
 type Row struct {
 	Table  string
 	Values map[string]any

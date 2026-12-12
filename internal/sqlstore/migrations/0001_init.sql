@@ -98,7 +98,7 @@ CREATE TABLE config_scan_controls (
     name         TEXT NOT NULL,
     control_id   TEXT NOT NULL,
     severity     TEXT NOT NULL,
-    score_factor REAL NOT NULL,
+    score_factor DOUBLE PRECISION NOT NULL,
     status       TEXT NOT NULL,
     sub_status   TEXT NOT NULL,
     info         TEXT NOT NULL,
