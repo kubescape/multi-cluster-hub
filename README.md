@@ -44,6 +44,21 @@ gateway in front of the hub must then do three things:
   ([kubescape/backend#70](https://github.com/kubescape/backend/issues/70)), so
   they fetch service discovery from the root.
 
+## Tests
+
+The tests of the object store run against a real S3-compatible store and fail
+without one. [SeaweedFS](https://github.com/seaweedfs/seaweedfs) is enough:
+
+```
+podman run -d --rm --name hub-test-s3 -p 127.0.0.1:8333:8333 docker.io/chrislusf/seaweedfs:4.57 server -s3
+go test -race ./...
+```
+
+The store's address is in
+[internal/s3store/testdata/store.json](internal/s3store/testdata/store.json).
+`HUB_TEST_S3_ENDPOINT` overrides it as a local tweak. Each test uses a bucket
+of its own and removes it.
+
 ## End-to-end test
 
 ```
