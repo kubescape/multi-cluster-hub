@@ -11,6 +11,7 @@ import (
 
 	v3 "github.com/kubescape/backend/pkg/servicediscovery/v3"
 	"github.com/kubescape/multi-cluster-hub/internal/hub"
+	"github.com/kubescape/multi-cluster-hub/internal/views"
 	"github.com/kubescape/multi-cluster-hub/ui"
 	"github.com/kubescape/synchronizer/adapters"
 )
@@ -22,10 +23,11 @@ const (
 
 // Options holds what the routes need.
 type Options struct {
-	Settings    Settings
-	Credentials hub.CredentialStore
-	Registry    hub.Registry
-	Objects     Objects
+	Settings        Settings
+	Credentials     hub.CredentialStore
+	Registry        hub.Registry
+	Objects         Objects
+	Vulnerabilities *views.Vulnerabilities
 	// NewSyncAdapter returns the adapter for one sync connection.
 	NewSyncAdapter func() adapters.Adapter
 	// SyncMessageLog turns the debug mode on: it gets one JSON line for every
@@ -50,6 +52,8 @@ func NewHandler(opts Options) http.Handler {
 	mux.Handle("POST /api/v1/clusters", addCluster(opts.Registry, opts.Credentials, opts.Settings))
 	mux.Handle("GET /api/v1/raw/{cluster}/{group}/{version}/{resource}", listObjects(opts.Registry, opts.Objects))
 	mux.Handle("GET /api/v1/raw/{cluster}/{group}/{version}/{resource}/{name}", getObject(opts.Registry, opts.Objects))
+	mux.Handle("GET /api/v1/vulnerabilities", listVulnerabilityTotals(opts.Vulnerabilities))
+	mux.Handle("GET /api/v1/vulnerabilities/workloads", listWorkloadVulnerabilities(opts.Vulnerabilities))
 	mux.Handle("GET /", http.FileServerFS(ui.Files))
 	return mux
 }

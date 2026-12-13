@@ -106,7 +106,7 @@ paths:
         - $ref: "#/components/parameters/ClusterQuery"
       responses:
         "200":
-          description: One entry per cluster that synced vulnerability data.
+          description: One entry per cluster that synced vulnerability data, ordered by cluster name. Each adds up the cluster's workload containers.
           content:
             application/json:
               schema:
@@ -135,7 +135,7 @@ paths:
             $ref: "#/components/schemas/Severity"
       responses:
         "200":
-          description: Latest state only.
+          description: Latest state only. Ordered by cluster, namespace, workload, kind, then container.
           content:
             application/json:
               schema:
@@ -583,7 +583,7 @@ components:
               type: string
             kind:
               type: string
-              description: Workload kind, for example `Deployment`.
+              description: Workload kind as the cluster reports it, in lower case, for example `deployment`.
             workload:
               type: string
             container:

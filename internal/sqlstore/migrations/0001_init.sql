@@ -46,6 +46,7 @@ CREATE TABLE vuln_summaries (
     resource            TEXT NOT NULL,
     namespace           TEXT NOT NULL,
     name                TEXT NOT NULL,
+    workload_namespace  TEXT NOT NULL,
     workload_kind       TEXT NOT NULL,
     workload_name       TEXT NOT NULL,
     container           TEXT NOT NULL,

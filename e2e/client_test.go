@@ -28,6 +28,7 @@ import (
 	"github.com/kubescape/multi-cluster-hub/internal/server"
 	"github.com/kubescape/multi-cluster-hub/internal/sqlstore"
 	"github.com/kubescape/multi-cluster-hub/internal/syncadapter"
+	"github.com/kubescape/multi-cluster-hub/internal/views"
 	storageutils "github.com/kubescape/storage/pkg/utils"
 	"github.com/kubescape/synchronizer/adapters"
 	incluster "github.com/kubescape/synchronizer/adapters/incluster/v1"
@@ -97,11 +98,12 @@ func startLocalHubWithPasses(t *testing.T, interval, grace time.Duration) *local
 		}
 	}
 	hubServer := httptest.NewServer(server.NewHandler(server.Options{
-		Settings:       sqlstore.NewSettings(db, ""),
-		Credentials:    local.credentials,
-		Registry:       registry,
-		Objects:        ingester,
-		NewSyncAdapter: func() adapters.Adapter { return syncadapter.New(ingester, registry, options) },
+		Settings:        sqlstore.NewSettings(db, ""),
+		Credentials:     local.credentials,
+		Registry:        registry,
+		Objects:         ingester,
+		Vulnerabilities: views.NewVulnerabilities(index, registry),
+		NewSyncAdapter:  func() adapters.Adapter { return syncadapter.New(ingester, registry, options) },
 	}))
 	t.Cleanup(hubServer.Close)
 	local.url = hubServer.URL

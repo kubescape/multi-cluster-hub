@@ -1,0 +1,77 @@
+package server
+
+import (
+	"net/http"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/kubescape/multi-cluster-hub/internal/extract"
+	"github.com/kubescape/multi-cluster-hub/internal/sqlstore"
+	"github.com/kubescape/multi-cluster-hub/internal/views"
+)
+
+// vulnerabilitiesHandler serves the hub's routes with a real summary synced by the
+// cluster "prod" and none by the cluster "dev".
+func vulnerabilitiesHandler(t *testing.T) http.Handler {
+	t.Helper()
+	s := newStores(t)
+	if _, err := s.registry.Add(t.Context(), "dev"); err != nil {
+		t.Fatal(err)
+	}
+	summary, err := os.ReadFile("../extract/testdata/vulnerabilitymanifestsummary.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.put(t, hubIngester(t, s), extract.VulnerabilitySummary{}.Kind(), "hub-e2e-vuln", "deployment-scanned-second", string(summary))
+	index, err := sqlstore.NewIndex(s.db, sqlstore.RowTables)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return NewHandler(Options{Registry: s.registry, Vulnerabilities: views.NewVulnerabilities(index, s.registry)})
+}
+
+const (
+	sampleCounts = `"critical":{"all":1,"relevant":0},"high":{"all":0,"relevant":0}`
+	restOfCounts = `"low":{"all":2,"relevant":0},"medium":{"all":5,"relevant":0}`
+	noCounts     = `"negligible":{"all":0,"relevant":0},"unknown":{"all":0,"relevant":0}`
+)
+
+func TestVulnerabilityEndpoints(t *testing.T) {
+	handler := vulnerabilitiesHandler(t)
+	total := `{"items":[{"cluster":"prod",` + sampleCounts + `,` + restOfCounts + `,` + noCounts + `}]}`
+	workload := `{"items":[{"cluster":"prod","container":"second",` + sampleCounts +
+		`,"image":"docker.io/library/busybox:1.36","kind":"deployment",` + restOfCounts +
+		`,"namespace":"hub-e2e-vuln",` + noCounts + `,"workload":"scanned"}]}`
+	const none = `{"items":[]}`
+	tests := []struct {
+		path string
+		want string
+	}{
+		{"/api/v1/vulnerabilities", total},
+		{"/api/v1/vulnerabilities?cluster=prod", total},
+		{"/api/v1/vulnerabilities?cluster=dev", none},
+		{"/api/v1/vulnerabilities?cluster=unknown", none},
+		{"/api/v1/vulnerabilities/workloads", workload},
+		{"/api/v1/vulnerabilities/workloads?cluster=prod&namespace=hub-e2e-vuln&severity=medium", workload},
+		{"/api/v1/vulnerabilities/workloads?cluster=dev", none},
+		{"/api/v1/vulnerabilities/workloads?namespace=default", none},
+		{"/api/v1/vulnerabilities/workloads?severity=high", none},
+	}
+	for _, tt := range tests {
+		t.Run(tt.path, func(t *testing.T) {
+			rec := call(handler, http.MethodGet, tt.path, "")
+			if got := strings.TrimSpace(rec.Body.String()); rec.Code != http.StatusOK || got != tt.want {
+				t.Errorf("GET = %d %s\nwant 200 %s", rec.Code, got, tt.want)
+			}
+			if got := rec.Header().Get("Content-Type"); got != "application/json" {
+				t.Errorf("content type = %q", got)
+			}
+		})
+	}
+
+	rec := call(handler, http.MethodGet, "/api/v1/vulnerabilities/workloads?severity=severe", "")
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "critical, high, medium, low, negligible, unknown") {
+		t.Errorf("unknown severity: GET = %d %s, want 400 that names the severities", rec.Code, rec.Body)
+	}
+}

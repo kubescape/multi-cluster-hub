@@ -25,11 +25,12 @@ var layers = map[string]struct {
 	// Business logic.
 	"ingest":  {mayImport: []string{"hub"}, forbidden: []string{"net/http", "database/sql", "github.com/aws/", "github.com/kubescape/synchronizer"}},
 	"extract": {mayImport: []string{"hub"}, forbidden: []string{"net/http", "database/sql", "github.com/aws/", "github.com/kubescape/synchronizer"}},
+	"views":   {mayImport: []string{"hub"}, forbidden: []string{"net/http", "database/sql", "github.com/aws/", "github.com/kubescape/synchronizer"}},
 	// Stores.
 	"sqlstore": {mayImport: []string{"hub"}, forbidden: []string{"net/http", "github.com/aws/", "github.com/kubescape/synchronizer"}},
 	"s3store":  {mayImport: []string{"hub"}, forbidden: []string{"net/http", "database/sql", "github.com/kubescape/synchronizer"}},
 	// Protocols: HTTP and the synchronizer's messages.
-	"server":      {mayImport: []string{"hub", "config"}, forbidden: []string{"database/sql", "github.com/aws/"}},
+	"server":      {mayImport: []string{"hub", "config", "views"}, forbidden: []string{"database/sql", "github.com/aws/"}},
 	"syncadapter": {mayImport: []string{"hub"}, forbidden: []string{"net/http", "database/sql", "github.com/aws/"}},
 }
 

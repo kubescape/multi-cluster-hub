@@ -15,6 +15,7 @@ import (
 
 	"github.com/gobwas/ws"
 	"github.com/gobwas/ws/wsutil"
+	"github.com/kubescape/multi-cluster-hub/internal/extract"
 	"github.com/kubescape/multi-cluster-hub/internal/hub"
 	"github.com/kubescape/multi-cluster-hub/internal/ingest"
 	"github.com/kubescape/multi-cluster-hub/internal/s3store"
@@ -45,7 +46,7 @@ func hubIngester(t *testing.T, s testStores) *ingest.Ingester {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ingester, err := ingest.New(blobs, index, storageutils.CanonicalHash, nil)
+	ingester, err := ingest.New(blobs, index, storageutils.CanonicalHash, extract.All())
 	if err != nil {
 		t.Fatal(err)
 	}

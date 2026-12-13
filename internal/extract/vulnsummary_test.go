@@ -1,6 +1,7 @@
 package extract_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -30,7 +31,7 @@ func summaryKey() hub.ObjectKey {
 // wantRow is the row of realSummary.
 func wantRow() hub.Row {
 	return hub.Row{Table: "vuln_summaries", Values: map[string]any{
-		"workload_kind": "deployment", "workload_name": "scanned", "container": "second",
+		"workload_namespace": "hub-e2e-vuln", "workload_kind": "deployment", "workload_name": "scanned", "container": "second",
 		"image":        "docker.io/library/busybox:1.36",
 		"critical_all": int64(1), "critical_relevant": int64(0),
 		"high_all": int64(0), "high_relevant": int64(0),
@@ -75,19 +76,27 @@ func TestVulnerabilitySummaryWithRelevantCounts(t *testing.T) {
 }
 
 func TestVulnerabilitySummaryRejects(t *testing.T) {
-	tests := map[string]string{
-		"no workload kind":  `"kubescape.io/workload-kind": "deployment",`,
-		"no workload name":  `"kubescape.io/workload-name": "scanned",`,
-		"no container name": `"kubescape.io/workload-container-name": "second",`,
-	}
-	for name, line := range tests {
-		t.Run(name, func(t *testing.T) {
-			object := strings.Replace(string(realSummary(t)), line, "", 1)
-			if object == string(realSummary(t)) {
-				t.Fatalf("the sample has no line %s", line)
+	// The container name is also an annotation: only the label counts.
+	for _, label := range []string{
+		"kubescape.io/workload-namespace", "kubescape.io/workload-kind",
+		"kubescape.io/workload-name", "kubescape.io/workload-container-name",
+	} {
+		t.Run("no label "+label, func(t *testing.T) {
+			var object map[string]any
+			if err := json.Unmarshal(realSummary(t), &object); err != nil {
+				t.Fatal(err)
 			}
-			if rows, err := (extract.VulnerabilitySummary{}).Extract(summaryKey(), []byte(object)); err == nil {
-				t.Errorf("Extract() = %v, want an error", rows)
+			labels := object["metadata"].(map[string]any)["labels"].(map[string]any)
+			if _, ok := labels[label]; !ok {
+				t.Fatalf("the sample has no label %s", label)
+			}
+			delete(labels, label)
+			changed, err := json.Marshal(object)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := (extract.VulnerabilitySummary{}).Extract(summaryKey(), changed); err == nil || !strings.Contains(err.Error(), label) {
+				t.Errorf("Extract() error = %v, want one that names the label", err)
 			}
 		})
 	}

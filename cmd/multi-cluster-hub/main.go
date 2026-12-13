@@ -20,6 +20,7 @@ import (
 	"github.com/kubescape/multi-cluster-hub/internal/server"
 	"github.com/kubescape/multi-cluster-hub/internal/sqlstore"
 	"github.com/kubescape/multi-cluster-hub/internal/syncadapter"
+	"github.com/kubescape/multi-cluster-hub/internal/views"
 	storageutils "github.com/kubescape/storage/pkg/utils"
 	"github.com/kubescape/synchronizer/adapters"
 )
@@ -121,12 +122,13 @@ func main() {
 		},
 	}
 	handler := server.NewHandler(server.Options{
-		Settings:       sqlstore.NewSettings(db, cfg.ExternalAddress),
-		Credentials:    sqlstore.NewCredentialStore(db),
-		Registry:       registry,
-		Objects:        ingester,
-		NewSyncAdapter: func() adapters.Adapter { return syncadapter.New(ingester, registry, adapterOptions) },
-		SyncMessageLog: syncMessageLog,
+		Settings:        sqlstore.NewSettings(db, cfg.ExternalAddress),
+		Credentials:     sqlstore.NewCredentialStore(db),
+		Registry:        registry,
+		Objects:         ingester,
+		Vulnerabilities: views.NewVulnerabilities(index, registry),
+		NewSyncAdapter:  func() adapters.Adapter { return syncadapter.New(ingester, registry, adapterOptions) },
+		SyncMessageLog:  syncMessageLog,
 	})
 	if err := server.Run(ctx, listener, handler); err != nil {
 		logger.L().Fatal("hub stopped", helpers.Error(err))

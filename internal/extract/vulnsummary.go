@@ -11,9 +11,10 @@ import (
 const (
 	vulnSummaryTable = "vuln_summaries"
 
-	workloadKindLabel  = "kubescape.io/workload-kind"
-	workloadNameLabel  = "kubescape.io/workload-name"
-	containerNameLabel = "kubescape.io/workload-container-name"
+	workloadNamespaceLabel = "kubescape.io/workload-namespace"
+	workloadKindLabel      = "kubescape.io/workload-kind"
+	workloadNameLabel      = "kubescape.io/workload-name"
+	containerNameLabel     = "kubescape.io/workload-container-name"
 	// The image name is an annotation: a label cannot hold it.
 	imageTagAnnotation = "kubescape.io/image-tag"
 )
@@ -53,9 +54,10 @@ func (VulnerabilitySummary) Extract(_ hub.ObjectKey, object []byte) ([]hub.Row, 
 		return nil, fmt.Errorf("parse the summary: %w", err)
 	}
 	values := map[string]any{"image": summary.Metadata.Annotations[imageTagAnnotation]}
-	// These three say which workload container the counts belong to.
+	// These four say which workload container the counts belong to.
 	for column, label := range map[string]string{
-		"workload_kind": workloadKindLabel, "workload_name": workloadNameLabel, "container": containerNameLabel,
+		"workload_namespace": workloadNamespaceLabel, "workload_kind": workloadKindLabel,
+		"workload_name": workloadNameLabel, "container": containerNameLabel,
 	} {
 		value := summary.Metadata.Labels[label]
 		if value == "" {

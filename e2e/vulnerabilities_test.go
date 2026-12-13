@@ -113,12 +113,49 @@ func TestVulnerabilityResultsReachTheHub(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]any{"workload_kind": "deployment", "workload_name": "scanned", "container": "alpine", "image": scannedImage}
+	want := map[string]any{
+		"workload_namespace": scannedNamespace, "workload_kind": "deployment", "workload_name": "scanned",
+		"container": "alpine", "image": scannedImage,
+	}
 	for _, severity := range []string{"critical", "high", "medium", "low", "negligible", "unknown"} {
 		want[severity+"_all"] = int64(summary.Spec.Severities[severity]["all"])
 		want[severity+"_relevant"] = int64(summary.Spec.Severities[severity]["relevant"])
 	}
 	if len(rows) != len(summaries.Items) || !slices.ContainsFunc(rows, func(row hub.Row) bool { return reflect.DeepEqual(row.Values, want) }) {
 		t.Errorf("derived rows = %v, want one per summary (%d), one of them %v", rows, len(summaries.Items), want)
+	}
+
+	// The API shows the workload container, and the cluster's totals include its counts.
+	type counts map[string]int
+	var workloads struct {
+		Items []struct {
+			Cluster, Namespace, Kind, Workload, Container, Image string
+			High, Medium                                         counts
+		}
+	}
+	path := "/api/v1/vulnerabilities/workloads?cluster=" + clusterName + "&namespace=" + scannedNamespace
+	if err := getJSON(running.url+path, &workloads); err != nil {
+		t.Fatal(err)
+	}
+	all := summary.Spec.Severities
+	if len(workloads.Items) != 1 {
+		t.Fatalf("GET %s returns %+v, want the one container of the workload", path, workloads.Items)
+	}
+	if w := workloads.Items[0]; w.Cluster != clusterName || w.Namespace != scannedNamespace || w.Kind != "deployment" || w.Workload != "scanned" ||
+		w.Container != "alpine" || w.Image != scannedImage || w.High["all"] != all["high"]["all"] || w.Medium["all"] != all["medium"]["all"] {
+		t.Errorf("GET %s returns %+v, want the scanned workload with the counts %v", path, w, all)
+	}
+	var totals struct {
+		Items []struct {
+			Cluster      string
+			High, Medium counts
+		}
+	}
+	if err := getJSON(running.url+"/api/v1/vulnerabilities", &totals); err != nil {
+		t.Fatal(err)
+	}
+	if len(totals.Items) != 1 || totals.Items[0].Cluster != clusterName ||
+		totals.Items[0].High["all"] < all["high"]["all"] || totals.Items[0].Medium["all"] < all["medium"]["all"] {
+		t.Errorf("GET /api/v1/vulnerabilities returns %+v, want the cluster with at least the counts %v", totals.Items, all)
 	}
 }
