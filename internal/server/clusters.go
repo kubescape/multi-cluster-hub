@@ -177,7 +177,8 @@ func helmCommand(externalAddress *url.URL, cluster hub.Cluster, accessKey string
 		`  --set clusterName=` + shellWord(cluster.Name) + ` \`,
 		`  --set server=` + shellWord(server) + ` \`,
 		`  --set account=` + shellWord(string(cluster.ID)) + ` \`,
-		`  --set accessKey=` + shellWord(accessKey),
+		`  --set accessKey=` + shellWord(accessKey) + ` \`,
+		`  --set capabilities.syncVulnerabilities=enable`,
 	}, "\n")
 }
 
