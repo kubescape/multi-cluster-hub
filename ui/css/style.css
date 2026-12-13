@@ -161,7 +161,8 @@ tr:last-child td { border-bottom: none; }
 tr.clickable { cursor: pointer; }
 tr.clickable:hover { background: #f4f2fc; }
 
-.kinds { font-size: 12px; color: var(--muted); }
+.kinds { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.kinds[title] { cursor: help; }
 
 /* ---------- badges ---------- */
 

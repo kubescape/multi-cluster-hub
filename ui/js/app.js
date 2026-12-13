@@ -206,9 +206,7 @@ function showClusters(clusters) {
         ? "<td title='" + esc(fmtTime(c.dataAsOf)) + "'>" + esc(fmtAgo(c.dataAsOf)) + staleBadge(c.dataAsOf) + "</td>"
         : "<td>—</td>") +
       "<td>" + c.objectCount.toLocaleString() + "</td>" +
-      '<td class="kinds">' + (c.syncedKinds.length
-        ? esc(c.syncedKinds.map(function (k) { return k.resource; }).join(", "))
-        : "—") + "</td>" +
+      kindsCell(c.syncedKinds) +
       '<td><button class="btn-link" disabled title="Not available yet">Remove</button></td>' +
       "</tr>";
   }).join("");
@@ -218,6 +216,16 @@ function showClusters(clusters) {
     "<th>Cluster</th><th>Status</th><th>Last seen</th><th>Data as of</th>" +
     "<th>Objects</th><th>Synced kinds</th><th></th>" +
     "</tr></thead><tbody>" + rows + "</tbody></table>";
+}
+
+/* The cell shows how many kinds a cluster synced. Its tooltip lists them with their object counts. */
+function kindsCell(kinds) {
+  if (kinds.length === 0) return '<td class="kinds">—</td>';
+  var list = kinds.map(function (k) {
+    return k.resource + (k.group ? "." + k.group : "") + ": " + k.objects.toLocaleString();
+  }).join("\n");
+  return '<td class="kinds" title="' + esc(list) + '">' +
+    kinds.length + (kinds.length === 1 ? " kind" : " kinds") + "</td>";
 }
 
 /* ---- Add cluster dialog ---- */
