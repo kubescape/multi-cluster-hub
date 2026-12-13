@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -34,16 +35,18 @@ import (
 
 const waitTimeout = 5 * time.Second
 
-// recordingIngester records puts, patches and deletes, and answers Stat from
-// the puts. Any other call panics: the embedded interface is nil.
+// recordingIngester records puts, patches and deletes, answers Stat from the
+// puts, and holds no objects to reconcile. Any other call panics: the embedded
+// interface is nil.
 type recordingIngester struct {
 	hub.Ingester
-	mu       sync.Mutex
-	objects  map[hub.ObjectKey][]byte
-	patches  []string
-	deleted  []hub.ObjectKey
-	statErr  error
-	patchErr error
+	mu        sync.Mutex
+	objects   map[hub.ObjectKey][]byte
+	patches   []string
+	deleted   []hub.ObjectKey
+	statErr   error
+	patchErr  error
+	countsErr error
 }
 
 func newRecordingIngester() *recordingIngester {
@@ -60,6 +63,10 @@ func (g *recordingIngester) Put(_ context.Context, key hub.ObjectKey, object []b
 func (g *recordingIngester) Patch(_ context.Context, key hub.ObjectKey, checksum string, patch []byte) error {
 	g.patches = append(g.patches, key.Name+" "+checksum+" "+string(patch))
 	return g.patchErr
+}
+
+func (g *recordingIngester) Counts(context.Context, hub.ClusterID) (map[hub.Kind]int, error) {
+	return nil, g.countsErr
 }
 
 func (g *recordingIngester) Stat(_ context.Context, key hub.ObjectKey) (hub.ObjectMeta, error) {
@@ -365,6 +372,98 @@ func TestAdapterOfAnUnregisteredClusterDoesNotStart(t *testing.T) {
 	}
 }
 
+// reconciliation is one batch the hub sends: a kind and its objects as namespace/name@resourceVersion.
+type reconciliation struct {
+	kind  domain.Kind
+	items []string
+}
+
+// reconciliations records the reconciliation batches of an adapter. Sending the kind in failOn fails.
+type reconciliations struct {
+	mu     sync.Mutex
+	sent   []reconciliation
+	failOn string
+}
+
+func (r *reconciliations) record(_ context.Context, kind domain.Kind, batchType domain.BatchType, items domain.BatchItems) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if batchType != domain.ReconciliationBatch || items.Length() != len(items.NewChecksum) {
+		return fmt.Errorf("batch of type %q with %d items, %d of them checksums", batchType, items.Length(), len(items.NewChecksum))
+	}
+	batch := reconciliation{kind: kind}
+	for _, item := range items.NewChecksum {
+		batch.items = append(batch.items, fmt.Sprintf("%s/%s@%d", item.Namespace, item.Name, item.ResourceVersion))
+	}
+	r.sent = append(r.sent, batch)
+	if kind.Resource == r.failOn {
+		return errors.New("send failure")
+	}
+	return nil
+}
+
+func (r *reconciliations) all() []reconciliation {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.sent)
+}
+
+// holdObjects stores two config maps and a node of the cluster, and an object of another cluster.
+func holdObjects(t *testing.T, ingester hub.Ingester, cluster hub.ClusterID) []reconciliation {
+	t.Helper()
+	configMap, node := hub.Kind{Version: "v1", Resource: "configmaps"}, hub.Kind{Version: "v1", Resource: "nodes"}
+	put := func(key hub.ObjectKey, resourceVersion string) {
+		t.Helper()
+		object := []byte(`{"metadata":{"name":"` + key.Name + `","resourceVersion":"` + resourceVersion + `"}}`)
+		if err := ingester.Put(t.Context(), key, object); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(hub.ObjectKey{Cluster: cluster, Kind: configMap, Namespace: "default", Name: "b"}, "7")
+	put(hub.ObjectKey{Cluster: cluster, Kind: configMap, Namespace: "default", Name: "a"}, "5")
+	put(hub.ObjectKey{Cluster: cluster, Kind: node, Name: "node-1"}, "9")
+	put(hub.ObjectKey{Cluster: "another", Kind: configMap, Namespace: "default", Name: "x"}, "3")
+	return []reconciliation{
+		{kind: configMaps, items: []string{"default/a@5", "default/b@7"}},
+		{kind: domain.Kind{Version: "v1", Resource: "nodes"}, items: []string{"/node-1@9"}},
+	}
+}
+
+func TestAdapterReconcilesAfterConnect(t *testing.T) {
+	for _, failOn := range []string{"", "configmaps"} {
+		t.Run("failing on "+failOn, func(t *testing.T) {
+			ingester := realIngester(t)
+			adapter, ctx, cluster, s := newAdapter(t, ingester)
+			want := holdObjects(t, ingester, cluster)
+			sent := &reconciliations{failOn: failOn}
+			adapter.RegisterCallbacks(ctx, domain.Callbacks{Batch: sent.record})
+
+			if err := adapter.Start(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if got := sent.all(); !reflect.DeepEqual(got, want) {
+				t.Errorf("reconciliation batches = %+v, want %+v", got, want)
+			}
+			if !s.cluster(t, cluster).Connected {
+				t.Error("the cluster is not connected")
+			}
+		})
+	}
+}
+
+func TestAdapterStartsWhenItCannotReconcile(t *testing.T) {
+	ingester := newRecordingIngester()
+	ingester.countsErr = errors.New("store failure")
+	// A batch would panic: there is no callback.
+	adapter, ctx, cluster, s := newAdapter(t, ingester)
+	if err := adapter.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !s.cluster(t, cluster).Connected {
+		t.Error("the cluster is not connected")
+	}
+}
+
 // hubWith serves the real routes over the stores, with one hub adapter per connection.
 func hubWith(t *testing.T, s stores, ingester hub.Ingester) string {
 	t.Helper()
@@ -533,6 +632,45 @@ func TestTheHubFollowsTheObjectsOfACluster(t *testing.T) {
 		t.Fatal(err)
 	}
 	changeTo(`{"a":"4"}`)
+}
+
+// batchClient is the mock client adapter, except that it records the batches it gets.
+type batchClient struct {
+	*adapters.MockAdapter
+	reconciliations
+}
+
+func (c *batchClient) Batch(ctx context.Context, kind domain.Kind, batchType domain.BatchType, items domain.BatchItems) error {
+	return c.record(ctx, kind, batchType, items)
+}
+
+// A connecting cluster gets, over the real handler and the synchronizer's own
+// client core, the objects the hub holds of it.
+func TestAConnectingClusterGetsWhatTheHubHolds(t *testing.T) {
+	s := newStores(t)
+	ingester := realIngester(t)
+	hubURL := hubWith(t, s, ingester)
+	account, accessKey := s.register(t, "prod")
+	want := holdObjects(t, ingester, account)
+
+	ctx := identityContext(t, account, "prod")
+	newConn := func() (net.Conn, error) { return dial(ctx, hubURL, account, accessKey, "prod") }
+	conn, err := newConn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	clientAdapter := &batchClient{MockAdapter: adapters.NewMockAdapter(true)}
+	client, err := core.NewSynchronizerClient(ctx, []adapters.Adapter{clientAdapter}, conn, newConn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = client.Start(ctx) }()
+	t.Cleanup(func() { _ = client.Stop(ctx) })
+
+	eventually(t, "the client has the batches", func() bool { return len(clientAdapter.all()) == len(want) })
+	if got := clientAdapter.all(); !reflect.DeepEqual(got, want) {
+		t.Errorf("reconciliation batches = %+v, want %+v", got, want)
+	}
 }
 
 func TestANewerConnectionReplacesTheOlder(t *testing.T) {

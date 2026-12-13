@@ -2,9 +2,12 @@
 package syncadapter
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/kubescape/go-logger"
@@ -24,7 +27,8 @@ var emptyObject = []byte(`{}`)
 
 // Adapter turns the messages of one sync connection into Ingester calls and
 // reports the connection to the Registry.
-// The hub is read-only: it asks a member cluster for objects and never sends one.
+// The hub is read-only: it asks a member cluster for objects and for
+// reconciliation, and never sends an object.
 type Adapter struct {
 	ingester  hub.Ingester
 	registry  hub.Registry
@@ -54,14 +58,57 @@ func (a *Adapter) cluster() hub.ClusterID {
 	return hub.ClusterID(a.client.Account)
 }
 
-// Start registers the connection. The registry closes the one it replaces.
+// Start registers the connection, which closes the one it replaces, and then
+// lets the cluster catch the hub up on what it missed.
 func (a *Adapter) Start(ctx context.Context) error {
 	closeConnection := utils.ConnectionCloserFromContext(ctx)
 	if closeConnection == nil {
 		closeConnection = func() {}
 	}
 	a.lastTouch = time.Now()
-	return a.registry.Connect(ctx, a.cluster(), a.client.ConnectionId, closeConnection)
+	if err := a.registry.Connect(ctx, a.cluster(), a.client.ConnectionId, closeConnection); err != nil {
+		return err
+	}
+	a.reconcile(ctx)
+	return nil
+}
+
+// reconcile sends the cluster, kind by kind, the objects the hub holds. The cluster answers with
+// what changed or is gone, and announces what the hub lacks. A failed kind waits for the next round.
+func (a *Adapter) reconcile(ctx context.Context) {
+	counts, err := a.ingester.Counts(ctx, a.cluster())
+	if err != nil {
+		logger.L().Warning("cannot reconcile a cluster", helpers.String("account", a.client.Account), helpers.Error(err))
+		return
+	}
+	kinds := slices.SortedFunc(maps.Keys(counts), func(x, y hub.Kind) int { return cmp.Compare(x.String(), y.String()) })
+	for _, kind := range kinds {
+		if err := a.reconcileKind(ctx, kind); err != nil {
+			logger.L().Warning("cannot reconcile a kind",
+				helpers.String("account", a.client.Account), helpers.String("kind", kind.String()), helpers.Error(err))
+		}
+	}
+}
+
+func (a *Adapter) reconcileKind(ctx context.Context, kind hub.Kind) error {
+	metas, err := a.ingester.List(ctx, a.cluster(), kind)
+	if err != nil {
+		return err
+	}
+	// The cluster rejects an empty list.
+	if len(metas) == 0 {
+		return nil
+	}
+	items := make([]domain.NewChecksum, len(metas))
+	for i, meta := range metas {
+		items[i] = domain.NewChecksum{
+			Namespace:       meta.Key.Namespace,
+			Name:            meta.Key.Name,
+			ResourceVersion: domain.ToResourceVersion(meta.ResourceVersion),
+		}
+	}
+	return a.callbacks.Batch(ctx, domain.Kind{Group: kind.Group, Version: kind.Version, Resource: kind.Resource},
+		domain.ReconciliationBatch, domain.BatchItems{NewChecksum: items})
 }
 
 func (a *Adapter) Stop(ctx context.Context) error {

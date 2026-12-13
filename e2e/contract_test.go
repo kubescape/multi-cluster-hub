@@ -42,6 +42,7 @@ type syncRecord struct {
 		Object          string
 		Patch           string
 		BaseObject      string
+		BatchType       string
 	}
 }
 
@@ -71,7 +72,8 @@ func (r syncRecord) asksFor(name string) bool {
 
 // The real in-cluster synchronizer sends what the hub relies on, and the hub's
 // copy follows the cluster: the client announces objects, answers the hub's
-// requests for them, sends changes and deletions, and keeps quiet after a reconnect.
+// requests for them, sends changes and deletions, keeps quiet after a reconnect,
+// and answers the hub's reconciliation with what the hub missed.
 func TestRealClientFollowsTheContract(t *testing.T) {
 	logPath := *syncDebugLog
 	if logPath == "" {
@@ -179,14 +181,30 @@ func TestRealClientFollowsTheContract(t *testing.T) {
 	received("the deletion", func(r syncRecord) bool { return r.about(domain.EventObjectDeleted, "added") })
 	holds("added", nil)
 
+	mustKubectl(t, "create", "configmap", "removed", "--namespace", probeNamespace, "--from-literal=key=1")
+	holds("removed", map[string]string{"key": "1"})
 	running.stop()
-	// The hub misses this change.
+	// The hub misses a change, a deletion and a new object.
 	mustKubectl(t, "patch", "configmap", "existing", "--namespace", probeNamespace, "--type", "merge", "--patch", `{"data":{"missed":"x"}}`)
+	mustKubectl(t, "delete", "configmap", "removed", "--namespace", probeNamespace)
+	mustKubectl(t, "create", "configmap", "created", "--namespace", probeNamespace, "--from-literal=key=1")
 	running.start(t)
 	running.waitConnected(t)
 	reconnected := received("a ping on a new connection", func(r syncRecord) bool {
 		return r.is(domain.EventPing) && r.Connection != announced.Connection
 	})
+
+	// The hub tells the cluster which config maps it holds, and the cluster catches it up.
+	batch := received("the hub's reconciliation of the config maps", func(r syncRecord) bool {
+		return r.Connection == reconnected.Connection && r.event("sent", domain.EventBatch) && r.Message.Kind != nil && r.Message.Kind.Resource == "configmaps"
+	})
+	if batch.Message.BatchType != string(domain.ReconciliationBatch) {
+		t.Errorf("the batch has the type %q, want %q", batch.Message.BatchType, domain.ReconciliationBatch)
+	}
+	holds("existing", map[string]string{"key": "1", "missed": "x"})
+	holds("removed", nil)
+	holds("created", map[string]string{"key": "1"})
+
 	setKey("existing", "2")
 	received("a change after the reconnect", func(r syncRecord) bool {
 		return r.Connection == reconnected.Connection && r.about(domain.EventPatchObject, "existing")
