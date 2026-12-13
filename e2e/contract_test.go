@@ -73,7 +73,8 @@ func (r syncRecord) asksFor(name string) bool {
 // The real in-cluster synchronizer sends what the hub relies on, and the hub's
 // copy follows the cluster: the client announces objects, answers the hub's
 // requests for them, sends changes and deletions, keeps quiet after a reconnect,
-// and answers the hub's reconciliation with what the hub missed.
+// answers the hub's reconciliation with what the hub missed, and sends everything
+// again to a hub that lost it.
 func TestRealClientFollowsTheContract(t *testing.T) {
 	logPath := *syncDebugLog
 	if logPath == "" {
@@ -92,6 +93,7 @@ func TestRealClientFollowsTheContract(t *testing.T) {
 	mustKubectl(t, "create", "configmap", "existing", "--namespace", probeNamespace, "--from-literal=key=1")
 
 	running := startHub(t, logPath)
+	hubObjects := running.ingester(t)
 	connectCluster(t, running)
 	received := func(what string, match func(syncRecord) bool) syncRecord {
 		t.Helper()
@@ -131,7 +133,7 @@ func TestRealClientFollowsTheContract(t *testing.T) {
 		deadline := time.Now().Add(messageTimeout)
 		for {
 			var stored configMap
-			raw, err := running.object(t, key(name))
+			raw, err := hubObjects.Get(t.Context(), key(name))
 			if err == nil {
 				err = json.Unmarshal(raw, &stored)
 			}
@@ -223,7 +225,34 @@ func TestRealClientFollowsTheContract(t *testing.T) {
 			t.Errorf("a message for %s carries resource version %d, want 0", record.Message.Name, record.Message.ResourceVersion)
 		}
 	}
-	t.Log(summary(records))
+
+	// The hub loses every object while it is down. The client does not announce at a
+	// reconnect, so the hub asks: first for the config maps, then for the kinds that
+	// the chart's config map of the synchronizer names. A deployment stands for those.
+	cluster := hub.ClusterID(announced.Account)
+	deployment := hub.ObjectKey{Cluster: cluster, Kind: hub.Kind{Group: "apps", Version: "v1", Resource: "deployments"}, Namespace: namespace, Name: "synchronizer"}
+	if _, err := hubObjects.Stat(t.Context(), deployment); err != nil {
+		t.Fatalf("before the loss the hub does not hold the synchronizer's deployment: %v", err)
+	}
+	running.stop()
+	if err := hubObjects.Purge(t.Context(), cluster); err != nil {
+		t.Fatal(err)
+	}
+	running.start(t)
+	running.waitConnected(t)
+	holds("existing", map[string]string{"key": "2", "missed": "x"})
+	deadline := time.Now().Add(messageTimeout)
+	for {
+		_, err := hubObjects.Stat(t.Context(), deployment)
+		if err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the hub did not get the synchronizer's deployment again: %v\n%s", err, summary(readSyncLog(t, logPath)))
+		}
+		time.Sleep(time.Second)
+	}
+	t.Log(summary(readSyncLog(t, logPath)))
 }
 
 func mustKubectl(t *testing.T, args ...string) {

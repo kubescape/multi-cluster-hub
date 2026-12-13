@@ -10,12 +10,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
-	"github.com/kubescape/multi-cluster-hub/internal/hub"
 	"github.com/kubescape/multi-cluster-hub/internal/ingest"
 	"github.com/kubescape/multi-cluster-hub/internal/s3store"
 	"github.com/kubescape/multi-cluster-hub/internal/s3store/s3storetest"
@@ -45,7 +45,8 @@ func TestMemberClusterConnects(t *testing.T) {
 }
 
 // connectCluster installs the chart with the Helm command of the hub and waits
-// until the hub shows the cluster as Connected. The end of the test uninstalls it.
+// until the hub shows the cluster as Connected. The end of the test uninstalls it
+// and removes what Helm leaves behind: the namespace it created and the chart's CRDs.
 func connectCluster(t *testing.T, hub *hubProcess) {
 	t.Helper()
 	for _, tool := range []string{"helm", "kubectl"} {
@@ -65,16 +66,50 @@ func connectCluster(t *testing.T, hub *hubProcess) {
 	}
 
 	command := localChart(t, addCluster(t, hub.url), chartPath)
+	hadNamespace := exec.Command("kubectl", "get", "namespace", namespace).Run() == nil
+	crdsBefore := chartCRDs(t)
 	t.Cleanup(func() {
 		out, err := exec.Command("helm", "uninstall", release, "--namespace", namespace, "--wait", "--timeout", "3m").CombinedOutput()
 		if err != nil {
 			t.Errorf("cannot uninstall the release: %v\n%s", err, out)
+		}
+		var leftovers []string
+		if !hadNamespace {
+			leftovers = append(leftovers, "namespace/"+namespace)
+		}
+		for _, crd := range chartCRDs(t) {
+			if !slices.Contains(crdsBefore, crd) {
+				leftovers = append(leftovers, crd)
+			}
+		}
+		if len(leftovers) == 0 {
+			return
+		}
+		args := append([]string{"delete", "--ignore-not-found", "--timeout", "3m"}, leftovers...)
+		if out, err := exec.Command("kubectl", args...).CombinedOutput(); err != nil {
+			t.Errorf("cannot delete what the release left behind: %v\n%s", err, out)
 		}
 	})
 	if out, err := exec.Command("sh", "-c", command).CombinedOutput(); err != nil {
 		t.Fatalf("the Helm command of the hub failed: %v\n%s", err, out)
 	}
 	hub.waitConnected(t)
+}
+
+// chartCRDs lists the CRDs of the chart's API groups that the cluster has.
+func chartCRDs(t *testing.T) []string {
+	t.Helper()
+	out, err := exec.Command("kubectl", "get", "customresourcedefinitions", "--output", "name").Output()
+	if err != nil {
+		t.Fatalf("cannot list the CRDs of the cluster: %v", err)
+	}
+	var crds []string
+	for _, name := range strings.Fields(string(out)) {
+		if strings.HasSuffix(name, ".kubescape.io") || strings.HasSuffix(name, ".kubescape.cloud") {
+			crds = append(crds, name)
+		}
+	}
+	return crds
 }
 
 // outboundIP returns the address this machine uses towards other hosts.
@@ -99,14 +134,14 @@ type hubProcess struct {
 	cmd              *exec.Cmd
 }
 
-// object returns the hub's copy of an object, read from the stores of the running hub.
-func (h *hubProcess) object(t *testing.T, key hub.ObjectKey) ([]byte, error) {
+// ingester reads and writes the stores of the hub, also while the hub runs.
+func (h *hubProcess) ingester(t *testing.T) *ingest.Ingester {
 	t.Helper()
 	db, err := sqlstore.OpenSQLite(h.databasePath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	t.Cleanup(func() { db.Close() })
 	index, err := sqlstore.NewIndex(db, sqlstore.RowTables)
 	if err != nil {
 		t.Fatal(err)
@@ -122,7 +157,7 @@ func (h *hubProcess) object(t *testing.T, key hub.ObjectKey) ([]byte, error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return ingester.Get(t.Context(), key)
+	return ingester
 }
 
 // writeJSON writes a config file that only this user can read.

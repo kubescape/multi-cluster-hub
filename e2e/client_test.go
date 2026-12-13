@@ -122,13 +122,15 @@ func (h *localHub) get(t *testing.T, path string) []byte {
 	return body
 }
 
-// memberCluster is a cluster registered at the hub, and the namespace whose config maps it syncs.
+// memberCluster is a cluster registered at the hub, the namespace it syncs, and
+// the kinds it syncs there: config maps, unless a test adds more.
 type memberCluster struct {
 	local     *localHub
 	id        hub.ClusterID
 	accessKey string
 	name      string
 	namespace string
+	resources []config.Resource
 }
 
 func (h *localHub) addCluster(t *testing.T, name, namespace string) memberCluster {
@@ -141,7 +143,10 @@ func (h *localHub) addCluster(t *testing.T, name, namespace string) memberCluste
 	if err != nil {
 		t.Fatal(err)
 	}
-	return memberCluster{local: h, id: cluster.ID, accessKey: accessKey, name: name, namespace: namespace}
+	return memberCluster{
+		local: h, id: cluster.ID, accessKey: accessKey, name: name, namespace: namespace,
+		resources: []config.Resource{{Version: "v1", Resource: "configmaps", Strategy: domain.PatchStrategy}},
+	}
 }
 
 func (m memberCluster) key(name string) hub.ObjectKey {
@@ -163,6 +168,22 @@ func (m memberCluster) holds(t *testing.T, name string, data map[string]string) 
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("the hub's copy of %s is %s (%v), want the data %v", name, raw, err, data)
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+}
+
+// holdsObject waits until the hub holds the object.
+func (m memberCluster) holdsObject(t *testing.T, key hub.ObjectKey) {
+	t.Helper()
+	deadline := time.Now().Add(messageTimeout)
+	for {
+		_, err := m.local.ingester.Stat(t.Context(), key)
+		if err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the hub does not hold %+v: %v", key, err)
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
@@ -219,7 +240,7 @@ func (m memberCluster) startClient(t *testing.T) *clusterClient {
 		Account:           string(m.id),
 		AccessKey:         m.accessKey,
 		IncludeNamespaces: []string{m.namespace},
-		Resources:         []config.Resource{{Version: "v1", Resource: "configmaps", Strategy: domain.PatchStrategy}},
+		Resources:         m.resources,
 	}
 	ctx, cancel := context.WithCancel(context.WithValue(context.Background(), domain.ContextKeyClientIdentifier,
 		domain.ClientIdentifier{Account: cfg.Account, Cluster: cfg.ClusterName}))
@@ -408,6 +429,40 @@ func TestPassesRepeatWhileConnected(t *testing.T) {
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
+}
+
+// A hub that lost every object of a cluster gets them all again at a reconnect,
+// when the client announces nothing on its own. The hub asks for the config maps,
+// reads the kinds the cluster syncs in the config map of its synchronizer, and
+// asks for those kinds too.
+func TestEmptyHubGetsEverythingAgain(t *testing.T) {
+	namespace := newNamespace(t, "hub-e2e-empty")
+	createConfigMap(t, namespace, "kept")
+	// The chart writes such a config map for the synchronizer.
+	mustKubectl(t, "create", "configmap", "synchronizer", "--namespace", namespace, "--from-literal=config.json="+
+		`{"inCluster":{"resources":[{"group":"","version":"v1","resource":"configmaps","strategy":"patch"},`+
+		`{"group":"","version":"v1","resource":"serviceaccounts","strategy":"patch"}]}}`)
+	cluster := startLocalHub(t).addCluster(t, "e2e", namespace)
+	cluster.resources = append(cluster.resources, config.Resource{Version: "v1", Resource: "serviceaccounts", Strategy: domain.PatchStrategy})
+	client := cluster.startClient(t)
+	// Every namespace has this service account.
+	serviceAccount := hub.ObjectKey{
+		Cluster: cluster.id, Kind: hub.Kind{Version: "v1", Resource: "serviceaccounts"}, Namespace: namespace, Name: "default",
+	}
+	cluster.holds(t, "kept", map[string]string{"key": "1"})
+	cluster.holdsObject(t, cluster.key("synchronizer"))
+	cluster.holdsObject(t, serviceAccount)
+
+	if err := cluster.local.ingester.Purge(t.Context(), cluster.id); err != nil {
+		t.Fatal(err)
+	}
+	if counts, err := cluster.local.ingester.Counts(t.Context(), cluster.id); err != nil || len(counts) != 0 {
+		t.Fatalf("after the loss the hub holds %v (%v), want nothing", counts, err)
+	}
+
+	client.reconnect()
+	cluster.holds(t, "kept", map[string]string{"key": "1"})
+	cluster.holdsObject(t, serviceAccount)
 }
 
 // Two member clusters with the same objects: the hub keeps a copy for each.

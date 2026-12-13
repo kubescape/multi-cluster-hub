@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -200,9 +201,10 @@ func TestSyncConnectionLifecycle(t *testing.T) {
 		closeConnection()
 
 		receive(t, adapter.stopped, "the adapter to stop")
+		// The hub may have sent its first batch before it closed the connection.
 		_ = conn.SetReadDeadline(time.Now().Add(waitTimeout))
-		if _, err := conn.Read(make([]byte, 1)); err == nil || errors.Is(err, context.DeadlineExceeded) {
-			t.Errorf("read on the closed connection: %v, want it to fail at once", err)
+		if _, err := io.Copy(io.Discard, conn); errors.Is(err, os.ErrDeadlineExceeded) {
+			t.Errorf("the connection is still open %s after the adapter closed it", waitTimeout)
 		}
 	})
 

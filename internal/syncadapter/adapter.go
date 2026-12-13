@@ -118,13 +118,29 @@ func (a *Adapter) sweep(ctx context.Context) {
 // reconcile sends the cluster, kind by kind, the objects the hub holds. The cluster answers with
 // what changed or is gone, and announces what the hub lacks. A failed kind waits for the next round.
 func (a *Adapter) reconcile(ctx context.Context) {
+	a.reconcileKinds(ctx, false)
+}
+
+// reconcileKinds covers the kinds the hub holds objects of, config maps, and the kinds that the
+// config map of the cluster's synchronizer names. With lackingOnly it skips the kinds the hub holds.
+func (a *Adapter) reconcileKinds(ctx context.Context, lackingOnly bool) {
 	counts, err := a.ingester.Counts(ctx, a.cluster())
 	if err != nil {
 		logger.L().Warning("cannot reconcile a cluster", helpers.String("account", a.client.Account), helpers.Error(err))
 		return
 	}
-	kinds := slices.SortedFunc(maps.Keys(counts), func(x, y hub.Kind) int { return cmp.Compare(x.String(), y.String()) })
-	for _, kind := range kinds {
+	kinds := map[hub.Kind]bool{configMaps: true}
+	for kind := range counts {
+		kinds[kind] = true
+	}
+	for _, kind := range a.syncedKinds(ctx) {
+		kinds[kind] = true
+	}
+	sorted := slices.SortedFunc(maps.Keys(kinds), func(x, y hub.Kind) int { return cmp.Compare(x.String(), y.String()) })
+	for _, kind := range sorted {
+		if lackingOnly && counts[kind] > 0 {
+			continue
+		}
 		if err := a.reconcileKind(ctx, kind); err != nil {
 			logger.L().Warning("cannot reconcile a kind",
 				helpers.String("account", a.client.Account), helpers.String("kind", kind.String()), helpers.Error(err))
@@ -132,14 +148,36 @@ func (a *Adapter) reconcile(ctx context.Context) {
 	}
 }
 
+// syncedKinds returns the kinds that the cluster's synchronizer says it syncs, as far as the hub knows.
+func (a *Adapter) syncedKinds(ctx context.Context) []hub.Kind {
+	metas, err := a.ingester.List(ctx, a.cluster(), configMaps)
+	if err != nil {
+		logger.L().Warning("cannot list the config maps of a cluster", helpers.String("account", a.client.Account), helpers.Error(err))
+		return nil
+	}
+	var kinds []hub.Kind
+	for _, meta := range metas {
+		if meta.Key.Name != syncConfigName {
+			continue
+		}
+		object, err := a.ingester.Get(ctx, meta.Key)
+		if err == nil {
+			var found []hub.Kind
+			found, err = syncedKinds(object)
+			kinds = append(kinds, found...)
+		}
+		if err != nil {
+			logger.L().Warning("cannot read the kinds a cluster syncs",
+				helpers.String("account", a.client.Account), helpers.String("namespace", meta.Key.Namespace), helpers.Error(err))
+		}
+	}
+	return kinds
+}
+
 func (a *Adapter) reconcileKind(ctx context.Context, kind hub.Kind) error {
 	metas, err := a.ingester.List(ctx, a.cluster(), kind)
 	if err != nil {
 		return err
-	}
-	// The cluster rejects an empty list.
-	if len(metas) == 0 {
-		return nil
 	}
 	items := make([]domain.NewChecksum, len(metas))
 	for i, meta := range metas {
@@ -149,8 +187,20 @@ func (a *Adapter) reconcileKind(ctx context.Context, kind hub.Kind) error {
 			ResourceVersion: domain.ToResourceVersion(meta.ResourceVersion),
 		}
 	}
+	// The cluster rejects an empty list. With the placeholder it announces every object of the kind.
+	if len(items) == 0 {
+		items = []domain.NewChecksum{{Name: placeholderName}}
+	}
 	return a.callbacks.Batch(ctx, domain.Kind{Group: kind.Group, Version: kind.Version, Resource: kind.Resource},
 		domain.ReconciliationBatch, domain.BatchItems{NewChecksum: items})
+}
+
+// stored is called for every object the hub took in. With the config map of the cluster's
+// synchronizer the hub learns which kinds to expect, and asks for those it holds nothing of.
+func (a *Adapter) stored(ctx context.Context, key hub.ObjectKey) {
+	if key.Kind == configMaps && key.Name == syncConfigName {
+		a.reconcileKinds(ctx, true)
+	}
 }
 
 func (a *Adapter) Stop(ctx context.Context) error {
@@ -194,7 +244,11 @@ func (a *Adapter) PutObject(ctx context.Context, id domain.KindName, _ string, o
 	if err != nil {
 		return err
 	}
-	return a.ingester.Put(ctx, key, object)
+	if err := a.ingester.Put(ctx, key, object); err != nil {
+		return err
+	}
+	a.stored(ctx, key)
+	return nil
 }
 
 func (a *Adapter) DeleteObject(ctx context.Context, id domain.KindName) error {
@@ -234,7 +288,11 @@ func (a *Adapter) PatchObject(ctx context.Context, id domain.KindName, checksum 
 	if errors.Is(err, hub.ErrChecksumMismatch) {
 		return a.callbacks.GetObject(ctx, id, emptyObject)
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	a.stored(ctx, key)
+	return nil
 }
 
 func (a *Adapter) GetObject(context.Context, domain.KindName, []byte) error {

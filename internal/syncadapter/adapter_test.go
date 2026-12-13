@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -69,6 +71,10 @@ func (g *recordingIngester) Patch(_ context.Context, key hub.ObjectKey, checksum
 
 func (g *recordingIngester) Counts(context.Context, hub.ClusterID) (map[hub.Kind]int, error) {
 	return nil, g.countsErr
+}
+
+func (g *recordingIngester) List(context.Context, hub.ClusterID, hub.Kind) ([]hub.ObjectMeta, error) {
+	return nil, nil
 }
 
 func (g *recordingIngester) NewestSync(context.Context, hub.ClusterID) (time.Time, error) {
@@ -185,13 +191,16 @@ var (
 )
 
 // newAdapter returns an adapter for a registered cluster, as the handler sets it up.
+// Its callbacks drop the batches it sends.
 func newAdapter(t *testing.T, ingester hub.Ingester) (*syncadapter.Adapter, context.Context, hub.ClusterID, stores) {
 	t.Helper()
 	s := newStores(t)
 	id, _ := s.register(t, "prod")
 	ctx := identityContext(t, id, "prod")
 	adapter := syncadapter.New(ingester, s.registry, syncadapter.Options{})
-	adapter.RegisterCallbacks(ctx, domain.Callbacks{})
+	adapter.RegisterCallbacks(ctx, domain.Callbacks{
+		Batch: func(context.Context, domain.Kind, domain.BatchType, domain.BatchItems) error { return nil },
+	})
 	return adapter, ctx, id, s
 }
 
@@ -507,13 +516,118 @@ func TestAdapterRepeatsItsPass(t *testing.T) {
 func TestAdapterStartsWhenItCannotReconcile(t *testing.T) {
 	ingester := newRecordingIngester()
 	ingester.countsErr = errors.New("store failure")
-	// A batch would panic: there is no callback.
 	adapter, ctx, cluster, s := newAdapter(t, ingester)
+	// A batch would panic: there is no callback.
+	adapter.RegisterCallbacks(ctx, domain.Callbacks{})
 	if err := adapter.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if !s.cluster(t, cluster).Connected {
 		t.Error("the cluster is not connected")
+	}
+}
+
+// syncConfig is the config map of a cluster's synchronizer, as the chart writes it.
+const syncConfig = `{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"synchronizer","namespace":"kubescape","resourceVersion":"4"},` +
+	`"data":{"config.json":"{\"inCluster\":{\"resources\":[` +
+	`{\"group\":\"\",\"version\":\"v1\",\"resource\":\"configmaps\",\"strategy\":\"patch\"},` +
+	`{\"group\":\"\",\"version\":\"v1\",\"resource\":\"nodes\",\"strategy\":\"patch\"},` +
+	`{\"group\":\"apps\",\"version\":\"v1\",\"resource\":\"deployments\",\"strategy\":\"patch\"}]}}"}}`
+
+var (
+	syncConfigID = domain.KindName{Kind: &configMaps, Namespace: "kubescape", Name: "synchronizer"}
+	nodes        = domain.Kind{Version: "v1", Resource: "nodes"}
+	deployments  = domain.Kind{Group: "apps", Version: "v1", Resource: "deployments"}
+	placeholder  = []string{"/_hub-placeholder@0"}
+)
+
+// A hub that holds nothing asks for the config maps. Among them is the list of
+// the kinds the cluster syncs, and the hub asks for those it holds nothing of.
+func TestAdapterAsksForTheKindsItLacks(t *testing.T) {
+	checksum, err := storageutils.CanonicalHash([]byte(syncConfig))
+	if err != nil {
+		t.Fatal(err)
+	}
+	arrivals := map[string]func(ctx context.Context, adapter *syncadapter.Adapter) error{
+		"as a put": func(ctx context.Context, adapter *syncadapter.Adapter) error {
+			return adapter.PutObject(ctx, syncConfigID, "", []byte(syncConfig))
+		},
+		"as a patch": func(ctx context.Context, adapter *syncadapter.Adapter) error {
+			return adapter.PatchObject(ctx, syncConfigID, checksum, []byte(syncConfig))
+		},
+	}
+	for name, arrive := range arrivals {
+		t.Run("the list arrives "+name, func(t *testing.T) {
+			ingester := realIngester(t)
+			adapter, ctx, cluster, _ := newAdapter(t, ingester)
+			sent := &reconciliations{}
+			adapter.RegisterCallbacks(ctx, domain.Callbacks{Batch: sent.record})
+
+			if err := adapter.Start(ctx); err != nil {
+				t.Fatal(err)
+			}
+			want := []reconciliation{{kind: configMaps, items: placeholder}}
+			if got := sent.all(); !reflect.DeepEqual(got, want) {
+				t.Fatalf("batches of a hub that holds nothing = %+v, want %+v", got, want)
+			}
+
+			// Another config map tells the hub nothing.
+			other := domain.KindName{Kind: &configMaps, Namespace: "default", Name: "other"}
+			if err := adapter.PutObject(ctx, other, "", []byte(`{"metadata":{"name":"other","resourceVersion":"2"}}`)); err != nil {
+				t.Fatal(err)
+			}
+			node := hub.ObjectKey{Cluster: cluster, Kind: hub.Kind{Version: "v1", Resource: "nodes"}, Name: "node-1"}
+			if err := ingester.Put(ctx, node, []byte(`{"metadata":{"name":"node-1","resourceVersion":"9"}}`)); err != nil {
+				t.Fatal(err)
+			}
+			if err := arrive(ctx, adapter); err != nil {
+				t.Fatal(err)
+			}
+			want = append(want, reconciliation{kind: deployments, items: placeholder})
+			if got := sent.all(); !reflect.DeepEqual(got, want) {
+				t.Errorf("batches after the list arrived = %+v, want %+v", got, want)
+			}
+
+			// The next pass covers every kind of the list.
+			sent.sent = nil
+			if err := adapter.Start(ctx); err != nil {
+				t.Fatal(err)
+			}
+			want = []reconciliation{
+				{kind: configMaps, items: []string{"default/other@2", "kubescape/synchronizer@4"}},
+				{kind: nodes, items: []string{"/node-1@9"}},
+				{kind: deployments, items: placeholder},
+			}
+			if got := sent.all(); !reflect.DeepEqual(got, want) {
+				t.Errorf("batches of the next pass = %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
+// A config map with the synchronizer's name that the hub cannot read costs only the kinds it would name.
+func TestAdapterReconcilesWithoutAReadableList(t *testing.T) {
+	for _, object := range []string{
+		`{"metadata":{"name":"synchronizer","resourceVersion":"4"},"data":{"other":"x"}}`,
+		`{"metadata":{"name":"synchronizer","resourceVersion":"4"},"data":{"config.json":"not JSON"}}`,
+	} {
+		ingester := realIngester(t)
+		adapter, ctx, _, _ := newAdapter(t, ingester)
+		sent := &reconciliations{}
+		adapter.RegisterCallbacks(ctx, domain.Callbacks{Batch: sent.record})
+		if err := adapter.PutObject(ctx, syncConfigID, "", []byte(object)); err != nil {
+			t.Fatal(err)
+		}
+		if got := sent.all(); len(got) != 0 {
+			t.Errorf("batches after %s arrived = %+v, want none", object, got)
+		}
+		if err := adapter.Start(ctx); err != nil {
+			t.Fatal(err)
+		}
+		want := []reconciliation{{kind: configMaps, items: []string{"kubescape/synchronizer@4"}}}
+		if got := sent.all(); !reflect.DeepEqual(got, want) {
+			t.Errorf("batches with %s = %+v, want %+v", object, got, want)
+		}
 	}
 }
 
@@ -635,9 +749,10 @@ func realIngester(t *testing.T) *ingest.Ingester {
 	return ingester
 }
 
-// The hub's side of the protocol over the real handler and ingester: it asks
-// for an announced object with an empty base, stores the whole object it gets as
-// a patch, null field included, and lists it for reconciliation at the next connect.
+// The hub's side of the protocol over the real handler and ingester: it holds no
+// config map, so it sends a placeholder; it asks for an announced object with an
+// empty base, stores the whole object it gets as a patch, null field included,
+// and lists it for reconciliation at the next connect.
 func TestAnAnnouncedObjectIsFetchedAndReconciled(t *testing.T) {
 	s := newStores(t)
 	ingester := realIngester(t)
@@ -648,6 +763,11 @@ func TestAnAnnouncedObjectIsFetchedAndReconciled(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
+	first := receive[domain.Batch](t, conn)
+	if first.BatchType != string(domain.ReconciliationBatch) || first.Kind == nil || first.Kind.Resource != "configmaps" ||
+		first.Items == nil || len(first.Items.NewChecksum) != 1 || first.Items.NewChecksum[0].Name != "_hub-placeholder" {
+		t.Fatalf("the hub sent %+v, want a reconciliation batch of config maps with the placeholder", first)
+	}
 
 	const object = `{"metadata":{"name":"demo","namespace":"default","resourceVersion":"7","unset":null},"data":{"k":"v"}}`
 	// The cluster hashes the patch as applied to the base, which drops the null field.
@@ -703,9 +823,10 @@ func TestANewerConnectionReplacesTheOlder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The hub sent its first batch before it closed the connection.
 	_ = first.SetReadDeadline(time.Now().Add(waitTimeout))
-	if _, err := first.Read(make([]byte, 1)); err == nil || strings.Contains(err.Error(), "timeout") {
-		t.Errorf("read on the replaced connection: %v, want it closed by the hub", err)
+	if _, err := io.Copy(io.Discard, first); errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Errorf("the hub did not close the replaced connection within %s", waitTimeout)
 	}
 	if !connected() {
 		t.Error("the cluster is not connected after a newer connection replaced the older")
