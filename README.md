@@ -35,8 +35,7 @@ of the object store. Environment variables are only for local tweaks:
 
 For debugging, set `syncDebugLogPath` in the config file. The hub then appends
 every synchronizer message it receives and sends to that file, one JSON line
-each. The file holds objects of the member clusters and has no size limit, so
-this mode is off by default.
+each. Off by default: the file holds cluster objects and has no size limit.
 
 ## Behind a path prefix
 
@@ -52,31 +51,32 @@ gateway in front of the hub must then do three things:
   ([kubescape/backend#70](https://github.com/kubescape/backend/issues/70)), so
   they fetch service discovery from the root.
 
+## Known limitations
+
+- A member cluster that excludes `configmaps` (chart value
+  `synchronizer.excludeKinds`) also hides its list of synced kinds from the
+  hub. The hub then cannot ask again for a kind it holds nothing of.
+
 ## Tests
 
 `go test -race ./...` needs the store of "Running the service" and fails
 without it. The store's address is in
 [internal/s3store/s3storetest/store.json](internal/s3store/s3storetest/store.json).
-`HUB_TEST_S3_ENDPOINT` overrides it as a local tweak. Each test uses a bucket
-of its own and removes it.
+`HUB_TEST_S3_ENDPOINT` overrides it locally. Each test removes its own bucket.
 
-## End-to-end tests
+The end-to-end tests also need `kubectl` and the cluster of the current kube
+context:
 
 ```
 go test -tags e2e -count=1 ./e2e
 ```
 
-The tests need `kubectl`, the same store and the cluster of the current kube
-context.
-
-- The tests of `client_test.go` run the synchronizer's client code in the test
-  process against a hub in the same process. They only create namespaces with
-  config maps, and check that the hub's copy follows the cluster.
+- The tests of `client_test.go` run the synchronizer's client code and a hub
+  in the test process. They only create namespaces with a few objects.
 - The other three also need `helm`. They start the hub binary, run the Helm
   command it returns with the chart of a `helm-charts` checkout next to this
   repository, and uninstall the release at the end. They refuse to run when
-  the cluster already has a `kubescape` release. One reads the hub's debug
-  log. One waits a few minutes for the vulnerability scan of its workload.
+  the cluster has a `kubescape` release. One waits minutes for a scan.
 
 The flags `-chart`, `-hub-host`, `-connect-timeout`, `-scan-timeout` and
 `-sync-debug-log` go after `./e2e`.

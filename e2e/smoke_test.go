@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kubescape/multi-cluster-hub/internal/extract"
 	"github.com/kubescape/multi-cluster-hub/internal/ingest"
 	"github.com/kubescape/multi-cluster-hub/internal/s3store"
 	"github.com/kubescape/multi-cluster-hub/internal/s3store/s3storetest"
@@ -134,8 +135,8 @@ type hubProcess struct {
 	cmd              *exec.Cmd
 }
 
-// ingester reads and writes the stores of the hub, also while the hub runs.
-func (h *hubProcess) ingester(t *testing.T) *ingest.Ingester {
+// index reads and writes the database of the hub, also while the hub runs.
+func (h *hubProcess) index(t *testing.T) *sqlstore.Index {
 	t.Helper()
 	db, err := sqlstore.OpenSQLite(h.databasePath)
 	if err != nil {
@@ -146,6 +147,12 @@ func (h *hubProcess) ingester(t *testing.T) *ingest.Ingester {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return index
+}
+
+// ingester reads and writes the stores of the hub, also while the hub runs.
+func (h *hubProcess) ingester(t *testing.T) *ingest.Ingester {
+	t.Helper()
 	blobs, err := s3store.Open(t.Context(), s3store.Options{
 		Endpoint: h.bucket.Endpoint, Region: h.bucket.Region, Bucket: h.bucket.Name,
 		AccessKey: h.bucket.AccessKey, SecretKey: h.bucket.SecretKey,
@@ -153,7 +160,7 @@ func (h *hubProcess) ingester(t *testing.T) *ingest.Ingester {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ingester, err := ingest.New(blobs, index, storageutils.CanonicalHash, nil)
+	ingester, err := ingest.New(blobs, h.index(t), storageutils.CanonicalHash, extract.All())
 	if err != nil {
 		t.Fatal(err)
 	}

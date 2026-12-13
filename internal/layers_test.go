@@ -23,7 +23,8 @@ var layers = map[string]struct {
 	"hub":    {forbidden: []string{"net/http", "database/sql", "github.com/aws/", "github.com/kubescape/synchronizer"}},
 	"config": {forbidden: []string{"net/http", "database/sql", "github.com/aws/", "github.com/kubescape/synchronizer"}},
 	// Business logic.
-	"ingest": {mayImport: []string{"hub"}, forbidden: []string{"net/http", "database/sql", "github.com/aws/", "github.com/kubescape/synchronizer"}},
+	"ingest":  {mayImport: []string{"hub"}, forbidden: []string{"net/http", "database/sql", "github.com/aws/", "github.com/kubescape/synchronizer"}},
+	"extract": {mayImport: []string{"hub"}, forbidden: []string{"net/http", "database/sql", "github.com/aws/", "github.com/kubescape/synchronizer"}},
 	// Stores.
 	"sqlstore": {mayImport: []string{"hub"}, forbidden: []string{"net/http", "github.com/aws/", "github.com/kubescape/synchronizer"}},
 	"s3store":  {mayImport: []string{"hub"}, forbidden: []string{"net/http", "database/sql", "github.com/kubescape/synchronizer"}},
@@ -38,8 +39,7 @@ func TestLayers(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, entry := range entries {
-		// internal/fake is local scaffolding that is never committed.
-		if !entry.IsDir() || entry.Name() == "fake" {
+		if !entry.IsDir() {
 			continue
 		}
 		layer, known := layers[entry.Name()]

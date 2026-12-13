@@ -13,6 +13,7 @@ import (
 	"github.com/kubescape/go-logger"
 	"github.com/kubescape/go-logger/helpers"
 	"github.com/kubescape/multi-cluster-hub/internal/config"
+	"github.com/kubescape/multi-cluster-hub/internal/extract"
 	"github.com/kubescape/multi-cluster-hub/internal/hub"
 	"github.com/kubescape/multi-cluster-hub/internal/ingest"
 	"github.com/kubescape/multi-cluster-hub/internal/s3store"
@@ -88,7 +89,7 @@ func main() {
 		logger.L().Fatal("open the object store", helpers.Error(err))
 	}
 	// CanonicalHash is the checksum the member clusters send.
-	ingester, err := ingest.New(blobs, index, storageutils.CanonicalHash, nil)
+	ingester, err := ingest.New(blobs, index, storageutils.CanonicalHash, extract.All())
 	if err != nil {
 		logger.L().Fatal("set up the ingester", helpers.Error(err))
 	}

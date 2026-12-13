@@ -8,8 +8,12 @@ import (
 	"fmt"
 	"net/http"
 	"os/exec"
+	"reflect"
+	"slices"
 	"testing"
 	"time"
+
+	"github.com/kubescape/multi-cluster-hub/internal/hub"
 )
 
 var scanTimeout = flag.Duration("scan-timeout", 15*time.Minute, "how long the member cluster may take to scan its images and send the results")
@@ -37,7 +41,8 @@ func getJSON(url string, into any) error {
 
 // A member cluster that runs the Helm command of the hub sends the results of
 // its vulnerability scans: the hub holds the manifests and the summary of a
-// workload, and its API returns the summary with its severities.
+// workload, its API returns the summary with its severities, and its index has
+// the row derived from the summary.
 func TestVulnerabilityResultsReachTheHub(t *testing.T) {
 	newNamespace(t, scannedNamespace)
 	mustKubectl(t, "create", "deployment", "scanned", "--namespace", scannedNamespace, "--image", scannedImage, "--", "sleep", "infinity")
@@ -98,4 +103,22 @@ func TestVulnerabilityResultsReachTheHub(t *testing.T) {
 		}
 	}
 	t.Logf("the hub holds the summary %s/%s with %v, and %d manifests", first.Namespace, first.Name, summary.Spec.Severities, len(manifests.Items))
+
+	// The row derived from the summary names the workload container and repeats its counts.
+	var clusters struct{ Items []struct{ ID, Name string } }
+	if err := getJSON(running.url+"/api/v1/clusters", &clusters); err != nil || len(clusters.Items) != 1 {
+		t.Fatalf("clusters of the hub = %+v (%v), want only %s", clusters.Items, err, clusterName)
+	}
+	rows, err := running.index(t).Rows(t.Context(), hub.ClusterID(clusters.Items[0].ID), "vuln_summaries")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{"workload_kind": "deployment", "workload_name": "scanned", "container": "alpine", "image": scannedImage}
+	for _, severity := range []string{"critical", "high", "medium", "low", "negligible", "unknown"} {
+		want[severity+"_all"] = int64(summary.Spec.Severities[severity]["all"])
+		want[severity+"_relevant"] = int64(summary.Spec.Severities[severity]["relevant"])
+	}
+	if len(rows) != len(summaries.Items) || !slices.ContainsFunc(rows, func(row hub.Row) bool { return reflect.DeepEqual(row.Values, want) }) {
+		t.Errorf("derived rows = %v, want one per summary (%d), one of them %v", rows, len(summaries.Items), want)
+	}
 }
