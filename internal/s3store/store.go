@@ -10,6 +10,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"github.com/google/uuid"
 
 	"github.com/kubescape/multi-cluster-hub/internal/hub"
 )
@@ -66,10 +67,11 @@ func Open(ctx context.Context, opts Options) (*Store, error) {
 	return &Store{client: client, bucket: opts.Bucket, pageSize: maxPageSize}, nil
 }
 
-func (s *Store) Put(ctx context.Context, key hub.ObjectKey, object []byte) error {
-	name, err := objectKey(key)
+func (s *Store) Put(ctx context.Context, key hub.ObjectKey, object []byte) (string, error) {
+	id := uuid.NewString()
+	name, err := blobKey(key, id)
 	if err != nil {
-		return err
+		return "", err
 	}
 	_, err = s.client.PutObject(ctx, &s3.PutObjectInput{
 		Bucket:      &s.bucket,
@@ -78,13 +80,13 @@ func (s *Store) Put(ctx context.Context, key hub.ObjectKey, object []byte) error
 		ContentType: aws.String("application/json"),
 	})
 	if err != nil {
-		return fmt.Errorf("put %s: %w", name, err)
+		return "", fmt.Errorf("put %s: %w", name, err)
 	}
-	return nil
+	return id, nil
 }
 
-func (s *Store) Get(ctx context.Context, key hub.ObjectKey) ([]byte, error) {
-	name, err := objectKey(key)
+func (s *Store) Get(ctx context.Context, key hub.ObjectKey, blobID string) ([]byte, error) {
+	name, err := blobKey(key, blobID)
 	if err != nil {
 		return nil, err
 	}
@@ -104,8 +106,8 @@ func (s *Store) Get(ctx context.Context, key hub.ObjectKey) ([]byte, error) {
 	return object, nil
 }
 
-func (s *Store) Delete(ctx context.Context, key hub.ObjectKey) error {
-	name, err := objectKey(key)
+func (s *Store) Delete(ctx context.Context, key hub.ObjectKey, blobID string) error {
+	name, err := blobKey(key, blobID)
 	if err != nil {
 		return err
 	}
@@ -116,30 +118,30 @@ func (s *Store) Delete(ctx context.Context, key hub.ObjectKey) error {
 	return nil
 }
 
-func (s *Store) List(ctx context.Context, cluster hub.ClusterID) ([]hub.ObjectKey, error) {
-	var keys []hub.ObjectKey
-	err := s.eachPage(ctx, cluster, func(names []string) error {
-		for _, name := range names {
-			key, err := parseObjectKey(name)
+func (s *Store) List(ctx context.Context, cluster hub.ClusterID) ([]hub.Blob, error) {
+	var blobs []hub.Blob
+	err := s.eachPage(ctx, cluster, func(objects []types.Object) error {
+		for _, object := range objects {
+			key, id, err := parseBlobKey(aws.ToString(object.Key))
 			if err != nil {
 				return err
 			}
-			keys = append(keys, key)
+			blobs = append(blobs, hub.Blob{Key: key, ID: id, StoredAt: aws.ToTime(object.LastModified)})
 		}
 		return nil
 	})
-	return keys, err
+	return blobs, err
 }
 
 func (s *Store) Purge(ctx context.Context, cluster hub.ClusterID) error {
-	return s.eachPage(ctx, cluster, func(names []string) error {
-		objects := make([]types.ObjectIdentifier, len(names))
-		for i := range names {
-			objects[i] = types.ObjectIdentifier{Key: &names[i]}
+	return s.eachPage(ctx, cluster, func(objects []types.Object) error {
+		identifiers := make([]types.ObjectIdentifier, len(objects))
+		for i, object := range objects {
+			identifiers[i] = types.ObjectIdentifier{Key: object.Key}
 		}
 		out, err := s.client.DeleteObjects(ctx, &s3.DeleteObjectsInput{
 			Bucket: &s.bucket,
-			Delete: &types.Delete{Objects: objects, Quiet: aws.Bool(true)},
+			Delete: &types.Delete{Objects: identifiers, Quiet: aws.Bool(true)},
 		})
 		if err != nil {
 			return fmt.Errorf("purge %s: %w", cluster, err)
@@ -153,8 +155,8 @@ func (s *Store) Purge(ctx context.Context, cluster hub.ClusterID) error {
 	})
 }
 
-// eachPage calls visit with the names of a cluster's objects, one page at a time.
-func (s *Store) eachPage(ctx context.Context, cluster hub.ClusterID, visit func(names []string) error) error {
+// eachPage calls visit with the blobs of a cluster, one page at a time.
+func (s *Store) eachPage(ctx context.Context, cluster hub.ClusterID, visit func(objects []types.Object) error) error {
 	prefix, err := clusterPrefix(cluster)
 	if err != nil {
 		return err
@@ -172,11 +174,7 @@ func (s *Store) eachPage(ctx context.Context, cluster hub.ClusterID, visit func(
 		if len(page.Contents) == 0 {
 			continue
 		}
-		names := make([]string, len(page.Contents))
-		for i, object := range page.Contents {
-			names[i] = aws.ToString(object.Key)
-		}
-		if err := visit(names); err != nil {
+		if err := visit(page.Contents); err != nil {
 			return err
 		}
 	}

@@ -2,10 +2,13 @@ package ingest_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"sync"
 	"testing"
 
 	"github.com/kubescape/multi-cluster-hub/internal/hub"
@@ -63,9 +66,11 @@ func TestIngester(t *testing.T) {
 }
 
 // recorder notes the order of the store calls and fails the one named in failOn.
+// Its index holds every object under the blob "old", or nothing when it is empty.
 type recorder struct {
 	calls  []string
 	failOn string
+	empty  bool
 	rows   []hub.Row
 }
 
@@ -84,13 +89,29 @@ type recordingBlobs struct {
 	*recorder
 }
 
-func (b recordingBlobs) Put(context.Context, hub.ObjectKey, []byte) error { return b.call("blob put") }
-func (b recordingBlobs) Delete(context.Context, hub.ObjectKey) error      { return b.call("blob delete") }
-func (b recordingBlobs) Purge(context.Context, hub.ClusterID) error       { return b.call("blob purge") }
+func (b recordingBlobs) Put(context.Context, hub.ObjectKey, []byte) (string, error) {
+	return "new", b.call("blob put")
+}
+
+func (b recordingBlobs) Delete(_ context.Context, _ hub.ObjectKey, blobID string) error {
+	return b.call("blob delete " + blobID)
+}
+
+func (b recordingBlobs) Purge(context.Context, hub.ClusterID) error { return b.call("blob purge") }
 
 type recordingIndex struct {
 	hub.Index
 	*recorder
+}
+
+func (x recordingIndex) Get(_ context.Context, key hub.ObjectKey) (hub.ObjectMeta, error) {
+	if err := x.call("index get"); err != nil {
+		return hub.ObjectMeta{}, err
+	}
+	if x.empty {
+		return hub.ObjectMeta{}, hub.ErrNotFound
+	}
+	return hub.ObjectMeta{Key: key, BlobID: "old"}, nil
 }
 
 func (x recordingIndex) Upsert(_ context.Context, _ hub.ObjectMeta, rows []hub.Row) error {
@@ -100,6 +121,8 @@ func (x recordingIndex) Upsert(_ context.Context, _ hub.ObjectMeta, rows []hub.R
 func (x recordingIndex) Delete(context.Context, hub.ObjectKey) error { return x.call("index delete") }
 func (x recordingIndex) Purge(context.Context, hub.ClusterID) error  { return x.call("index purge") }
 
+// The index entry is written after its blob, and a blob is removed only once
+// no entry names it. A blob that cannot be removed does not fail the operation.
 func TestWriteOrder(t *testing.T) {
 	ctx := t.Context()
 	operations := map[string]func(*ingest.Ingester) error{
@@ -109,29 +132,39 @@ func TestWriteOrder(t *testing.T) {
 	}
 	tests := []struct {
 		operation string
+		empty     bool
 		failOn    string
+		tolerated bool
 		want      []string
 	}{
-		{operation: "put", want: []string{"blob put", "index upsert"}},
+		{operation: "put", want: []string{"blob put", "index get", "index upsert", "blob delete old"}},
+		{operation: "put", empty: true, want: []string{"blob put", "index get", "index upsert"}},
 		{operation: "put", failOn: "blob put", want: []string{"blob put"}},
-		{operation: "put", failOn: "index upsert", want: []string{"blob put", "index upsert"}},
-		{operation: "delete", want: []string{"index delete", "blob delete"}},
-		{operation: "delete", failOn: "index delete", want: []string{"index delete"}},
-		{operation: "delete", failOn: "blob delete", want: []string{"index delete", "blob delete"}},
+		{operation: "put", failOn: "index get", want: []string{"blob put", "index get", "blob delete new"}},
+		{operation: "put", failOn: "index upsert", want: []string{"blob put", "index get", "index upsert", "blob delete new"}},
+		{operation: "put", failOn: "blob delete old", tolerated: true, want: []string{"blob put", "index get", "index upsert", "blob delete old"}},
+		{operation: "delete", want: []string{"index get", "index delete", "blob delete old"}},
+		{operation: "delete", empty: true, want: []string{"index get"}},
+		{operation: "delete", failOn: "index get", want: []string{"index get"}},
+		{operation: "delete", failOn: "index delete", want: []string{"index get", "index delete"}},
+		{operation: "delete", failOn: "blob delete old", tolerated: true, want: []string{"index get", "index delete", "blob delete old"}},
 		{operation: "purge", want: []string{"index purge", "blob purge"}},
 		{operation: "purge", failOn: "index purge", want: []string{"index purge"}},
 		{operation: "purge", failOn: "blob purge", want: []string{"index purge", "blob purge"}},
 	}
 	for _, tt := range tests {
 		name := tt.operation
+		if tt.empty {
+			name += " of an object the hub lacks"
+		}
 		if tt.failOn != "" {
 			name += ", " + tt.failOn + " fails"
 		}
 		t.Run(name, func(t *testing.T) {
-			calls := &recorder{failOn: tt.failOn}
+			calls := &recorder{failOn: tt.failOn, empty: tt.empty}
 			ingester := newIngester(t, recordingBlobs{recorder: calls}, recordingIndex{recorder: calls})
 			err := operations[tt.operation](ingester)
-			if failed := errors.Is(err, errStore); failed != (tt.failOn != "") {
+			if wantErr := tt.failOn != "" && !tt.tolerated; errors.Is(err, errStore) != wantErr || (err != nil && !wantErr) {
 				t.Errorf("error = %v with a failure on %q", err, tt.failOn)
 			}
 			if !slices.Equal(calls.calls, tt.want) {
@@ -167,7 +200,7 @@ func TestExtractors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			calls := &recorder{}
+			calls := &recorder{empty: true}
 			ingester := newIngester(t, recordingBlobs{recorder: calls}, recordingIndex{recorder: calls}, labelExtractor{})
 			if err := ingester.Put(ctx, tt.key, []byte(tt.object)); err != nil {
 				t.Fatal(err)
@@ -175,7 +208,7 @@ func TestExtractors(t *testing.T) {
 			if !reflect.DeepEqual(calls.rows, tt.want) {
 				t.Errorf("rows = %v, want %v", calls.rows, tt.want)
 			}
-			if want := []string{"blob put", "index upsert"}; !slices.Equal(calls.calls, want) {
+			if want := []string{"blob put", "index get", "index upsert"}; !slices.Equal(calls.calls, want) {
 				t.Errorf("store calls = %v, want %v", calls.calls, want)
 			}
 		})
@@ -189,10 +222,166 @@ func TestExtractors(t *testing.T) {
 func TestGetIgnoresABlobThatIsNotIndexed(t *testing.T) {
 	blobs, index := realStores(t)
 	ingester, ctx := newIngester(t, blobs, index), t.Context()
-	if err := blobs.Put(ctx, web, []byte(`{}`)); err != nil {
+	if _, err := blobs.Put(ctx, web, []byte(`{}`)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := ingester.Get(ctx, web); !errors.Is(err, hub.ErrNotFound) {
 		t.Errorf("Get() error = %v, want ErrNotFound", err)
+	}
+}
+
+// replacedEntries stands for writes that happen between the two reads of a
+// Get: every read of the index names the next blob of entries.
+type replacedEntries struct {
+	hub.Index
+	entries []string
+}
+
+func (s *replacedEntries) Get(_ context.Context, key hub.ObjectKey) (hub.ObjectMeta, error) {
+	blobID := s.entries[0]
+	if len(s.entries) > 1 {
+		s.entries = s.entries[1:]
+	}
+	return hub.ObjectMeta{Key: key, BlobID: blobID}, nil
+}
+
+// existingBlob holds only the blob "current".
+type existingBlob struct{ hub.BlobStore }
+
+func (existingBlob) Get(_ context.Context, _ hub.ObjectKey, blobID string) ([]byte, error) {
+	if blobID != "current" {
+		return nil, hub.ErrNotFound
+	}
+	return []byte(`{}`), nil
+}
+
+func TestGetFollowsAReplacedBlob(t *testing.T) {
+	tests := []struct {
+		name    string
+		entries []string
+		wantErr bool
+	}{
+		{name: "blob in place", entries: []string{"current"}},
+		{name: "blob replaced once", entries: []string{"replaced", "current"}},
+		{name: "blob replaced twice", entries: []string{"replaced", "replaced again", "current"}},
+		{name: "blob missing", entries: []string{"missing"}, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ingester := newIngester(t, existingBlob{}, &replacedEntries{entries: tt.entries})
+			got, err := ingester.Get(t.Context(), web)
+			if tt.wantErr {
+				if !errors.Is(err, hub.ErrNotFound) {
+					t.Errorf("Get() error = %v, want ErrNotFound", err)
+				}
+			} else if err != nil || string(got) != `{}` {
+				t.Errorf("Get() = %s, %v, want the current blob", got, err)
+			}
+		})
+	}
+}
+
+func blobIDs(t *testing.T, blobs hub.BlobStore, cluster hub.ClusterID) []string {
+	t.Helper()
+	listed, err := blobs.List(t.Context(), cluster)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := make([]string, len(listed))
+	for i, blob := range listed {
+		ids[i] = blob.ID
+	}
+	return ids
+}
+
+func TestWritesLeaveNoUnusedBlob(t *testing.T) {
+	blobs, index := realStores(t)
+	ingester, ctx := newIngester(t, blobs, index), t.Context()
+	for _, value := range []string{"1", "2", "3"} {
+		if err := ingester.Put(ctx, web, []byte(`{"data":{"k":"`+value+`"}}`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stat, err := ingester.Stat(ctx, web)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := blobIDs(t, blobs, web.Cluster); !slices.Equal(got, []string{stat.BlobID}) {
+		t.Errorf("blobs after three writes = %v, want only %s, which the index names", got, stat.BlobID)
+	}
+
+	if err := ingester.Delete(ctx, web); err != nil {
+		t.Fatal(err)
+	}
+	if got := blobIDs(t, blobs, web.Cluster); len(got) != 0 {
+		t.Errorf("blobs after the delete = %v, want none", got)
+	}
+}
+
+// Several writers and a reader work on one object at the same moment. Every
+// read gives a whole object, and in the end the index entry and the blob it
+// names are of the same write.
+func TestWritersOfOneObjectStayConsistent(t *testing.T) {
+	blobs, index := realStores(t)
+	ingester, ctx := newIngester(t, blobs, index), t.Context()
+	version := func(writer, round int) []byte {
+		return fmt.Appendf(nil, `{"metadata":{"resourceVersion":"%d"},"data":{"writer":"%d"}}`, round, writer)
+	}
+	if err := ingester.Put(ctx, web, version(0, 0)); err != nil {
+		t.Fatal(err)
+	}
+
+	const writers, rounds = 6, 5
+	errs := make(chan error, writers+1)
+	done := make(chan struct{})
+	var writing, reading sync.WaitGroup
+	for writer := range writers {
+		writing.Go(func() {
+			for round := range rounds {
+				if err := ingester.Put(ctx, web, version(writer, round)); err != nil {
+					errs <- err
+					return
+				}
+			}
+		})
+	}
+	reading.Go(func() {
+		for {
+			select {
+			case <-done:
+				return
+			default:
+			}
+			object, err := ingester.Get(ctx, web)
+			if err == nil && !json.Valid(object) {
+				err = fmt.Errorf("not a whole object: %s", object)
+			}
+			if err != nil {
+				errs <- fmt.Errorf("Get() during the writes: %w", err)
+				return
+			}
+		}
+	})
+	writing.Wait()
+	close(done)
+	reading.Wait()
+	close(errs)
+	for err := range errs {
+		t.Error(err)
+	}
+
+	stat, err := ingester.Stat(ctx, web)
+	if err != nil {
+		t.Fatal(err)
+	}
+	object, err := ingester.Get(ctx, web)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if checksum, err := hubtest.Checksum(object); err != nil || checksum != stat.Checksum {
+		t.Errorf("the object %s hashes to %s (%v), the index entry says %s", object, checksum, err, stat.Checksum)
+	}
+	if !slices.Contains(blobIDs(t, blobs, web.Cluster), stat.BlobID) {
+		t.Errorf("the index names the blob %s, which the store does not hold", stat.BlobID)
 	}
 }

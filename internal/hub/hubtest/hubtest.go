@@ -3,12 +3,10 @@
 package hubtest
 
 import (
-	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"slices"
 	"testing"
 
 	"github.com/kubescape/multi-cluster-hub/internal/hub"
@@ -39,11 +37,6 @@ func key(cluster hub.ClusterID, kind hub.Kind, namespace, name string) hub.Objec
 
 func object(name, resourceVersion, value string) []byte {
 	return fmt.Appendf(nil, `{"metadata":{"name":%q,"resourceVersion":%q},"data":{"k":%q}}`, name, resourceVersion, value)
-}
-
-func sortKeys(keys []hub.ObjectKey) []hub.ObjectKey {
-	slices.SortFunc(keys, func(a, b hub.ObjectKey) int { return cmp.Compare(fmt.Sprint(a), fmt.Sprint(b)) })
-	return keys
 }
 
 func mustChecksum(t *testing.T, object []byte) string {

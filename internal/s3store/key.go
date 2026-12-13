@@ -1,12 +1,12 @@
 // Package s3store keeps the raw objects in an S3-compatible object store.
 //
-// An object lives at
+// Every stored version of an object is a blob of its own at
 //
-//	<cluster>/<group>/<version>/<resource>/<namespace>/<name>
+//	<cluster>/<group>/<version>/<resource>/<namespace>/<name>/<blob id>
 //
 // The core API group is written "_core" and a cluster-scoped object has the
 // namespace "_cluster". No API group or namespace can start with "_", so the
-// two cannot collide with real values, and every key has exactly six segments.
+// two cannot collide with real values, and every key has exactly seven segments.
 package s3store
 
 import (
@@ -30,7 +30,7 @@ func clusterPrefix(cluster hub.ClusterID) (string, error) {
 	return string(cluster) + "/", nil
 }
 
-func objectKey(key hub.ObjectKey) (string, error) {
+func blobKey(key hub.ObjectKey, id string) (string, error) {
 	group, namespace := key.Kind.Group, key.Namespace
 	if group == "" {
 		group = coreGroup
@@ -47,23 +47,24 @@ func objectKey(key hub.ObjectKey) (string, error) {
 		{"version", key.Kind.Version},
 		{"resource", key.Kind.Resource},
 		{"name", key.Name},
+		{"blob ID", id},
 	}
 	for _, s := range segments {
 		if err := checkSegment(s.field, s.value); err != nil {
 			return "", err
 		}
 	}
-	formatted := strings.Join([]string{string(key.Cluster), group, key.Kind.Version, key.Kind.Resource, namespace, key.Name}, "/")
+	formatted := strings.Join([]string{string(key.Cluster), group, key.Kind.Version, key.Kind.Resource, namespace, key.Name, id}, "/")
 	if len(formatted) > maxObjectKeyLen {
-		return "", fmt.Errorf("object key is %d bytes, the limit is %d", len(formatted), maxObjectKeyLen)
+		return "", fmt.Errorf("blob key is %d bytes, the limit is %d", len(formatted), maxObjectKeyLen)
 	}
 	return formatted, nil
 }
 
-func parseObjectKey(raw string) (hub.ObjectKey, error) {
+func parseBlobKey(raw string) (hub.ObjectKey, string, error) {
 	segments := strings.Split(raw, "/")
-	if len(segments) != 6 {
-		return hub.ObjectKey{}, fmt.Errorf("object key %q has %d segments, want 6", raw, len(segments))
+	if len(segments) != 7 {
+		return hub.ObjectKey{}, "", fmt.Errorf("blob key %q has %d segments, want 7", raw, len(segments))
 	}
 	key := hub.ObjectKey{
 		Cluster:   hub.ClusterID(segments[0]),
@@ -78,14 +79,14 @@ func parseObjectKey(raw string) (hub.ObjectKey, error) {
 		key.Namespace = ""
 	}
 	// Formatting again applies the same checks to a key that came from the store.
-	formatted, err := objectKey(key)
+	formatted, err := blobKey(key, segments[6])
 	if err != nil {
-		return hub.ObjectKey{}, fmt.Errorf("object key %q: %w", raw, err)
+		return hub.ObjectKey{}, "", fmt.Errorf("blob key %q: %w", raw, err)
 	}
 	if formatted != raw {
-		return hub.ObjectKey{}, fmt.Errorf("object key %q is not in canonical form", raw)
+		return hub.ObjectKey{}, "", fmt.Errorf("blob key %q is not in canonical form", raw)
 	}
-	return key, nil
+	return key, segments[6], nil
 }
 
 // checkReservable is checkSegment for the two segments that have a reserved "_" name.

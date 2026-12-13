@@ -16,7 +16,7 @@ var (
 	clusterRoles = hub.Kind{Group: "rbac.authorization.k8s.io", Version: "v1", Resource: "clusterroles"}
 )
 
-func TestObjectKeyRoundTrip(t *testing.T) {
+func TestBlobKeyRoundTrip(t *testing.T) {
 	tests := []struct {
 		name string
 		key  hub.ObjectKey
@@ -50,25 +50,25 @@ func TestObjectKeyRoundTrip(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := objectKey(tt.key)
+			got, err := blobKey(tt.key, "b-1")
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got != tt.want {
-				t.Errorf("objectKey() = %q, want %q", got, tt.want)
+			if want := tt.want + "/b-1"; got != want {
+				t.Errorf("blobKey() = %q, want %q", got, want)
 			}
-			back, err := parseObjectKey(got)
+			back, id, err := parseBlobKey(got)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if back != tt.key {
-				t.Errorf("parseObjectKey() = %+v, want %+v", back, tt.key)
+			if back != tt.key || id != "b-1" {
+				t.Errorf("parseBlobKey() = %+v, %q, want %+v, b-1", back, id, tt.key)
 			}
 		})
 	}
 }
 
-func TestObjectKeyRejectsBadInput(t *testing.T) {
+func TestBlobKeyRejectsBadInput(t *testing.T) {
 	valid := hub.ObjectKey{Cluster: cluster, Kind: pods, Namespace: "default", Name: "web-0"}
 	tests := []struct {
 		name   string
@@ -90,25 +90,30 @@ func TestObjectKeyRejectsBadInput(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			key := valid
 			tt.change(&key)
-			if got, err := objectKey(key); err == nil {
-				t.Errorf("objectKey() = %q, want an error", got)
+			if got, err := blobKey(key, "b-1"); err == nil {
+				t.Errorf("blobKey() = %q, want an error", got)
 			}
 		})
 	}
+	for _, id := range []string{"", "a/b", ".."} {
+		if got, err := blobKey(valid, id); err == nil {
+			t.Errorf("blobKey() with the blob ID %q = %q, want an error", id, got)
+		}
+	}
 }
 
-func TestParseObjectKeyRejectsBadInput(t *testing.T) {
+func TestParseBlobKeyRejectsBadInput(t *testing.T) {
 	for _, raw := range []string{
 		"",
-		"c/_core/v1/pods/default",
-		"c/_core/v1/pods/default/web/extra",
-		"c//v1/pods/default/web",
-		"c/_core/v1/pods//web",
-		"c/_core/v1/pods/default/",
-		"c/_core/v1/pods/_other/web",
+		"c/_core/v1/pods/default/web",
+		"c/_core/v1/pods/default/web/b-1/extra",
+		"c//v1/pods/default/web/b-1",
+		"c/_core/v1/pods//web/b-1",
+		"c/_core/v1/pods/default/web/",
+		"c/_core/v1/pods/_other/web/b-1",
 	} {
-		if got, err := parseObjectKey(raw); err == nil {
-			t.Errorf("parseObjectKey(%q) = %+v, want an error", raw, got)
+		if got, id, err := parseBlobKey(raw); err == nil {
+			t.Errorf("parseBlobKey(%q) = %+v, %q, want an error", raw, got, id)
 		}
 	}
 }
@@ -118,8 +123,8 @@ func TestClusterPrefix(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inA, _ := objectKey(hub.ObjectKey{Cluster: "a", Kind: pods, Namespace: "default", Name: "web"})
-	inAB, _ := objectKey(hub.ObjectKey{Cluster: "ab", Kind: pods, Namespace: "default", Name: "web"})
+	inA, _ := blobKey(hub.ObjectKey{Cluster: "a", Kind: pods, Namespace: "default", Name: "web"}, "b-1")
+	inAB, _ := blobKey(hub.ObjectKey{Cluster: "ab", Kind: pods, Namespace: "default", Name: "web"}, "b-1")
 	if !strings.HasPrefix(inA, prefix) {
 		t.Errorf("%q does not start with %q", inA, prefix)
 	}

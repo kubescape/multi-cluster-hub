@@ -8,8 +8,9 @@ latest-state view across the fleet.
 
 This repository is work in progress. Member clusters can be added and can
 connect. The hub keeps a copy of the objects that they announce, follows their
-changes, and catches up at every connect on what it missed. The UI pages with
-a **sample data** badge show invented numbers.
+changes, and catches up at every connect on what it missed. It turns away a
+synchronizer older than `v0.0.175`. The UI pages with a **sample data** badge
+show invented numbers.
 
 ## Running the service
 
@@ -58,23 +59,23 @@ without it. The store's address is in
 `HUB_TEST_S3_ENDPOINT` overrides it as a local tweak. Each test uses a bucket
 of its own and removes it.
 
-## End-to-end test
+## End-to-end tests
 
 ```
 go test -tags e2e -count=1 ./e2e
 ```
 
-The tests need `helm`, `kubectl`, the same store and the cluster of the current
-kube context. Each starts the hub on this machine and adds a cluster. It then
-runs the Helm command the hub returns, with the chart of a `helm-charts`
-checkout next to this repository, and uninstalls the release at the end. They
-refuse to run when the cluster already has a `kubescape` release.
+The tests need `kubectl`, the same store and the cluster of the current kube
+context.
 
-- `TestMemberClusterConnects` waits until the cluster shows as Connected.
-- `TestRealClientFollowsTheContract` checks what the in-cluster synchronizer
-  sends and what the hub asks for, in the hub's debug log, and that the hub's
-  copy follows the cluster, also across a restart of the hub. It creates,
-  changes and deletes config maps in a namespace of its own.
+- The tests of `client_test.go` run the synchronizer's client code in the test
+  process against a hub in the same process. They only create namespaces with
+  config maps, and check that the hub's copy follows the cluster.
+- The other two also need `helm`. They start the hub binary, run the Helm
+  command it returns with the chart of a `helm-charts` checkout next to this
+  repository, and uninstall the release at the end. They refuse to run when
+  the cluster already has a `kubescape` release. One reads the hub's debug
+  log to check what the in-cluster synchronizer sends.
 
 The flags `-chart`, `-hub-host`, `-connect-timeout` and `-sync-debug-log` go
 after `./e2e`.

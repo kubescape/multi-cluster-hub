@@ -30,6 +30,7 @@ CREATE TABLE objects (
     checksum         TEXT NOT NULL,
     resource_version TEXT NOT NULL,
     synced_at        BIGINT NOT NULL,
+    blob_id          TEXT NOT NULL,
     PRIMARY KEY (cluster_id, api_group, api_version, resource, namespace, name)
 );
 

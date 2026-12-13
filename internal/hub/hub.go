@@ -40,6 +40,7 @@ type ObjectMeta struct {
 	Checksum        string
 	ResourceVersion string
 	SyncedAt        time.Time
+	BlobID          string
 }
 
 // Row is one record of a table derived from an object. Values maps a column to a string,
@@ -83,16 +84,25 @@ type Ingester interface {
 	Purge(ctx context.Context, cluster ClusterID) error
 }
 
-// BlobStore holds the raw objects.
+// Blob is one stored version of an object.
+type Blob struct {
+	Key      ObjectKey
+	ID       string
+	StoredAt time.Time
+}
+
+// BlobStore holds the raw objects. Every Put makes a new blob, so the versions
+// of an object never overwrite each other: the index says which one counts.
 type BlobStore interface {
-	Put(ctx context.Context, key ObjectKey, object []byte) error
-	// Get returns the object, or ErrNotFound.
-	Get(ctx context.Context, key ObjectKey) ([]byte, error)
-	// Delete removes the object. A missing object is not an error.
-	Delete(ctx context.Context, key ObjectKey) error
-	// List returns the keys of a cluster in no particular order.
-	List(ctx context.Context, cluster ClusterID) ([]ObjectKey, error)
-	// Purge removes every object of a cluster.
+	// Put stores an object as a new blob and returns the blob's ID.
+	Put(ctx context.Context, key ObjectKey, object []byte) (blobID string, err error)
+	// Get returns a blob, or ErrNotFound.
+	Get(ctx context.Context, key ObjectKey, blobID string) ([]byte, error)
+	// Delete removes a blob. A missing blob is not an error.
+	Delete(ctx context.Context, key ObjectKey, blobID string) error
+	// List returns the blobs of a cluster in no particular order.
+	List(ctx context.Context, cluster ClusterID) ([]Blob, error)
+	// Purge removes every blob of a cluster.
 	Purge(ctx context.Context, cluster ClusterID) error
 }
 

@@ -15,9 +15,10 @@ import (
 	"github.com/kubescape/multi-cluster-hub/internal/hub"
 )
 
-// Ingester keeps every object as a blob and its metadata and rows in the index.
-// An object is stored when it is in the index: writes put the blob first and
-// deletes remove it last, so an indexed object always has its blob.
+// Ingester keeps every version of an object as a blob of its own, and the
+// object's metadata and rows in the index. The index entry names the blob that
+// counts, so writing that entry is the one step that makes a new version
+// visible, to this and to every other hub process.
 type Ingester struct {
 	blobs      hub.BlobStore
 	index      hub.Index
@@ -96,10 +97,33 @@ func (g *Ingester) describe(key hub.ObjectKey, object []byte) (hub.ObjectMeta, e
 }
 
 func (g *Ingester) store(ctx context.Context, meta hub.ObjectMeta, object []byte) error {
-	if err := g.blobs.Put(ctx, meta.Key, object); err != nil {
+	blobID, err := g.blobs.Put(ctx, meta.Key, object)
+	if err != nil {
 		return err
 	}
-	return g.index.Upsert(ctx, meta, g.rows(meta.Key, object))
+	meta.BlobID = blobID
+	replaced, err := g.index.Get(ctx, meta.Key)
+	if err != nil && !errors.Is(err, hub.ErrNotFound) {
+		g.discard(ctx, meta.Key, blobID)
+		return err
+	}
+	if err := g.index.Upsert(ctx, meta, g.rows(meta.Key, object)); err != nil {
+		g.discard(ctx, meta.Key, blobID)
+		return err
+	}
+	if replaced.BlobID != "" {
+		g.discard(ctx, meta.Key, replaced.BlobID)
+	}
+	return nil
+}
+
+// discard removes a blob that no index entry names. A blob it cannot remove stays for the sweep.
+func (g *Ingester) discard(ctx context.Context, key hub.ObjectKey, blobID string) {
+	if err := g.blobs.Delete(ctx, key, blobID); err != nil {
+		logger.L().Warning("cannot remove an unused blob",
+			helpers.String("cluster", string(key.Cluster)), helpers.String("kind", key.Kind.String()),
+			helpers.String("namespace", key.Namespace), helpers.String("name", key.Name), helpers.Error(err))
+	}
 }
 
 // rows returns no rows for an object that its extractor cannot read: the object is still stored.
@@ -119,22 +143,37 @@ func (g *Ingester) rows(key hub.ObjectKey, object []byte) []hub.Row {
 }
 
 func (g *Ingester) Delete(ctx context.Context, key hub.ObjectKey) error {
+	meta, err := g.index.Get(ctx, key)
+	if errors.Is(err, hub.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
 	if err := g.index.Delete(ctx, key); err != nil {
 		return err
 	}
-	return g.blobs.Delete(ctx, key)
+	g.discard(ctx, key, meta.BlobID)
+	return nil
 }
 
 func (g *Ingester) Get(ctx context.Context, key hub.ObjectKey) ([]byte, error) {
-	// A blob without an index entry is a leftover of a failed write or delete.
-	if _, err := g.index.Get(ctx, key); err != nil {
-		return nil, err
+	var missing string
+	for {
+		meta, err := g.index.Get(ctx, key)
+		if err != nil {
+			return nil, err
+		}
+		object, err := g.blobs.Get(ctx, key, meta.BlobID)
+		if !errors.Is(err, hub.ErrNotFound) {
+			return object, err
+		}
+		// A write in between replaced the blob, unless the entry still names it.
+		if meta.BlobID == missing {
+			return nil, fmt.Errorf("the blob of an indexed object is missing: %w", err)
+		}
+		missing = meta.BlobID
 	}
-	object, err := g.blobs.Get(ctx, key)
-	if errors.Is(err, hub.ErrNotFound) {
-		return nil, fmt.Errorf("the blob of an indexed object is missing: %w", err)
-	}
-	return object, err
 }
 
 func (g *Ingester) Stat(ctx context.Context, key hub.ObjectKey) (hub.ObjectMeta, error) {

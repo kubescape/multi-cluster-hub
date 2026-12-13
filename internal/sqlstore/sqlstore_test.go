@@ -85,8 +85,8 @@ func TestPerKindTablesAcceptRows(t *testing.T) {
 	const keyColumns = `cluster_id, api_group, api_version, resource, namespace, name`
 
 	inserts := map[string]string{
-		"objects": `INSERT INTO objects (` + keyColumns + `, checksum, resource_version, synced_at)
-			VALUES (` + key + `, 'abc', '7', 0)`,
+		"objects": `INSERT INTO objects (` + keyColumns + `, checksum, resource_version, synced_at, blob_id)
+			VALUES (` + key + `, 'abc', '7', 0, 'b-1')`,
 		"vuln_summaries": `INSERT INTO vuln_summaries (` + keyColumns + `, workload_kind, workload_name, container, image,
 			critical_all, critical_relevant, high_all, high_relevant, medium_all, medium_relevant,
 			low_all, low_relevant, negligible_all, negligible_relevant, unknown_all, unknown_relevant)

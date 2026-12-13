@@ -36,7 +36,7 @@ func newIndex(t *testing.T) (*Index, *sql.DB) {
 }
 
 func metaOf(key hub.ObjectKey, checksum string) hub.ObjectMeta {
-	return hub.ObjectMeta{Key: key, Checksum: checksum, ResourceVersion: "1", SyncedAt: time.UnixMilli(1_797_000_000_000)}
+	return hub.ObjectMeta{Key: key, Checksum: checksum, ResourceVersion: "1", SyncedAt: time.UnixMilli(1_797_000_000_000), BlobID: "blob"}
 }
 
 func control(id string, scoreFactor float64) hub.Row {

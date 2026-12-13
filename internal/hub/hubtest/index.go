@@ -13,11 +13,11 @@ import (
 var syncedAt = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 
 func meta(k hub.ObjectKey, checksum, resourceVersion string) hub.ObjectMeta {
-	return hub.ObjectMeta{Key: k, Checksum: checksum, ResourceVersion: resourceVersion, SyncedAt: syncedAt}
+	return hub.ObjectMeta{Key: k, Checksum: checksum, ResourceVersion: resourceVersion, SyncedAt: syncedAt, BlobID: "blob-" + checksum}
 }
 
 func sameMeta(a, b hub.ObjectMeta) bool {
-	return a.Key == b.Key && a.Checksum == b.Checksum && a.ResourceVersion == b.ResourceVersion && a.SyncedAt.Equal(b.SyncedAt)
+	return a.Key == b.Key && a.Checksum == b.Checksum && a.ResourceVersion == b.ResourceVersion && a.SyncedAt.Equal(b.SyncedAt) && a.BlobID == b.BlobID
 }
 
 func names(metas []hub.ObjectMeta) []string {

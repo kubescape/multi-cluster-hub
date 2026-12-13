@@ -24,23 +24,24 @@ func TestListAndPurgeGoPastOnePage(t *testing.T) {
 	var want []string
 	for i := range 5 {
 		key := hub.ObjectKey{Cluster: "a", Kind: pods, Namespace: "default", Name: fmt.Sprintf("web-%d", i)}
-		if err := store.Put(ctx, key, []byte(`{}`)); err != nil {
+		if _, err := store.Put(ctx, key, []byte(`{}`)); err != nil {
 			t.Fatal(err)
 		}
 		want = append(want, key.Name)
 	}
 	other := hub.ObjectKey{Cluster: "b", Kind: pods, Namespace: "default", Name: "web-0"}
-	if err := store.Put(ctx, other, []byte(`{}`)); err != nil {
+	otherID, err := store.Put(ctx, other, []byte(`{}`))
+	if err != nil {
 		t.Fatal(err)
 	}
 
-	keys, err := store.List(ctx, "a")
+	blobs, err := store.List(ctx, "a")
 	if err != nil {
 		t.Fatal(err)
 	}
 	var got []string
-	for _, key := range keys {
-		got = append(got, key.Name)
+	for _, blob := range blobs {
+		got = append(got, blob.Key.Name)
 	}
 	slices.Sort(got)
 	if !slices.Equal(got, want) {
@@ -50,10 +51,10 @@ func TestListAndPurgeGoPastOnePage(t *testing.T) {
 	if err := store.Purge(ctx, "a"); err != nil {
 		t.Fatal(err)
 	}
-	if keys, err := store.List(ctx, "a"); err != nil || len(keys) != 0 {
-		t.Errorf("List(a) after purge = %v, %v, want empty", keys, err)
+	if blobs, err := store.List(ctx, "a"); err != nil || len(blobs) != 0 {
+		t.Errorf("List(a) after purge = %v, %v, want empty", blobs, err)
 	}
-	if _, err := store.Get(ctx, other); err != nil {
+	if _, err := store.Get(ctx, other, otherID); err != nil {
 		t.Errorf("Get(b) after purging a: %v", err)
 	}
 }
@@ -92,10 +93,11 @@ func TestOpen(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := store.Put(ctx, key, []byte(`{}`)); err != nil {
+		id, err := store.Put(ctx, key, []byte(`{}`))
+		if err != nil {
 			t.Fatal(err)
 		}
-		if got, err := store.Get(ctx, key); err != nil || string(got) != `{}` {
+		if got, err := store.Get(ctx, key, id); err != nil || string(got) != `{}` {
 			t.Errorf("Get() = %s, %v", got, err)
 		}
 	})

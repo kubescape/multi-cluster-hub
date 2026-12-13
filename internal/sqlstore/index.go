@@ -21,11 +21,12 @@ const (
 	keyColumns = `cluster_id, api_group, api_version, resource, namespace, name`
 	whereKey   = `cluster_id = ? AND api_group = ? AND api_version = ? AND resource = ? AND namespace = ? AND name = ?`
 
-	upsertObject = `INSERT INTO objects (` + keyColumns + `, checksum, resource_version, synced_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+	upsertObject = `INSERT INTO objects (` + keyColumns + `, checksum, resource_version, synced_at, blob_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (` + keyColumns + `) DO UPDATE SET
-			checksum = excluded.checksum, resource_version = excluded.resource_version, synced_at = excluded.synced_at`
-	selectObjects = `SELECT ` + keyColumns + `, checksum, resource_version, synced_at FROM objects`
+			checksum = excluded.checksum, resource_version = excluded.resource_version,
+			synced_at = excluded.synced_at, blob_id = excluded.blob_id`
+	selectObjects = `SELECT ` + keyColumns + `, checksum, resource_version, synced_at, blob_id FROM objects`
 )
 
 var (
@@ -79,7 +80,7 @@ func (x *Index) Upsert(ctx context.Context, meta hub.ObjectMeta, rows []hub.Row)
 		return err
 	}
 	defer tx.Rollback()
-	object := append(slices.Clone(key), meta.Checksum, meta.ResourceVersion, meta.SyncedAt.UnixMilli())
+	object := append(slices.Clone(key), meta.Checksum, meta.ResourceVersion, meta.SyncedAt.UnixMilli(), meta.BlobID)
 	if _, err := tx.ExecContext(ctx, upsertObject, object...); err != nil {
 		return err
 	}
@@ -161,7 +162,7 @@ func scanMeta(row interface{ Scan(...any) error }) (hub.ObjectMeta, error) {
 	)
 	key := &meta.Key
 	err := row.Scan(&key.Cluster, &key.Kind.Group, &key.Kind.Version, &key.Kind.Resource, &key.Namespace, &key.Name,
-		&meta.Checksum, &meta.ResourceVersion, &syncedAt)
+		&meta.Checksum, &meta.ResourceVersion, &syncedAt, &meta.BlobID)
 	meta.SyncedAt = time.UnixMilli(syncedAt)
 	return meta, err
 }
