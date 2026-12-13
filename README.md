@@ -72,14 +72,14 @@ context.
 - The tests of `client_test.go` run the synchronizer's client code in the test
   process against a hub in the same process. They only create namespaces with
   config maps, and check that the hub's copy follows the cluster.
-- The other two also need `helm`. They start the hub binary, run the Helm
+- The other three also need `helm`. They start the hub binary, run the Helm
   command it returns with the chart of a `helm-charts` checkout next to this
   repository, and uninstall the release at the end. They refuse to run when
   the cluster already has a `kubescape` release. One reads the hub's debug
-  log to check what the in-cluster synchronizer sends.
+  log. One waits a few minutes for the vulnerability scan of its workload.
 
-The flags `-chart`, `-hub-host`, `-connect-timeout` and `-sync-debug-log` go
-after `./e2e`.
+The flags `-chart`, `-hub-host`, `-connect-timeout`, `-scan-timeout` and
+`-sync-debug-log` go after `./e2e`.
 
 ## Branches and pipeline
 

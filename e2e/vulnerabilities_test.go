@@ -14,7 +14,13 @@ import (
 
 var scanTimeout = flag.Duration("scan-timeout", 15*time.Minute, "how long the member cluster may take to scan its images and send the results")
 
-const vulnerabilityKinds = "/api/v1/raw/" + clusterName + "/spdx.softwarecomposition.kubescape.io/v1beta1/"
+const (
+	vulnerabilityKinds = "/api/v1/raw/" + clusterName + "/spdx.softwarecomposition.kubescape.io/v1beta1/"
+	// The chart's default excludeNamespaces keeps its own namespace and kube-system
+	// out of the scans, so the test brings a workload to scan.
+	scannedNamespace = "hub-e2e-vuln"
+	scannedImage     = "docker.io/library/alpine:3.20"
+)
 
 // getJSON reads a JSON answer of the hub's API.
 func getJSON(url string, into any) error {
@@ -30,9 +36,13 @@ func getJSON(url string, into any) error {
 }
 
 // A member cluster that runs the Helm command of the hub sends the results of
-// its vulnerability scans: the hub holds manifests and their summaries, and its
-// API returns a summary with its severities.
+// its vulnerability scans: the hub holds the manifests and the summary of a
+// workload, and its API returns the summary with its severities.
 func TestVulnerabilityResultsReachTheHub(t *testing.T) {
+	newNamespace(t, scannedNamespace)
+	mustKubectl(t, "create", "deployment", "scanned", "--namespace", scannedNamespace, "--image", scannedImage, "--", "sleep", "infinity")
+	mustKubectl(t, "rollout", "status", "deployment/scanned", "--namespace", scannedNamespace, "--timeout", "5m")
+
 	running := startHub(t, *syncDebugLog)
 	connectCluster(t, running)
 
@@ -54,7 +64,7 @@ func TestVulnerabilityResultsReachTheHub(t *testing.T) {
 	var summaries, manifests objects
 	deadline := time.Now().Add(*scanTimeout)
 	for len(summaries.Items) == 0 || len(manifests.Items) == 0 {
-		err := getJSON(running.url+vulnerabilityKinds+"vulnerabilitymanifestsummaries", &summaries)
+		err := getJSON(running.url+vulnerabilityKinds+"vulnerabilitymanifestsummaries?namespace="+scannedNamespace, &summaries)
 		if err == nil {
 			err = getJSON(running.url+vulnerabilityKinds+"vulnerabilitymanifests", &manifests)
 		}
@@ -62,8 +72,8 @@ func TestVulnerabilityResultsReachTheHub(t *testing.T) {
 			t.Log(kubectl("get", "pods", "--namespace", namespace))
 			t.Log(kubectl("logs", "--namespace", namespace, "deployment/kubevuln", "--tail", "30"))
 			t.Log(kubectl("logs", "--namespace", namespace, "deployment/synchronizer", "--tail", "30"))
-			t.Fatalf("after %s the hub holds %d summaries and %d manifests (%v), want some of each",
-				*scanTimeout, len(summaries.Items), len(manifests.Items), err)
+			t.Fatalf("after %s the hub holds %d summaries of %s and %d manifests (%v), want some of each",
+				*scanTimeout, len(summaries.Items), scannedNamespace, len(manifests.Items), err)
 		}
 		time.Sleep(5 * time.Second)
 	}
@@ -72,7 +82,7 @@ func TestVulnerabilityResultsReachTheHub(t *testing.T) {
 	var summary struct {
 		Kind string
 		Spec struct {
-			Severities map[string]map[string]*int
+			Severities map[string]map[string]int
 		}
 	}
 	if err := getJSON(running.url+vulnerabilityKinds+"vulnerabilitymanifestsummaries/"+first.Name+"?namespace="+first.Namespace, &summary); err != nil {
@@ -81,11 +91,11 @@ func TestVulnerabilityResultsReachTheHub(t *testing.T) {
 	if summary.Kind != "VulnerabilityManifestSummary" {
 		t.Errorf("the object %s/%s has the kind %q, want VulnerabilityManifestSummary", first.Namespace, first.Name, summary.Kind)
 	}
+	// The cluster leaves out a `relevant` counter that is zero, so only `all` is sure to be there.
 	for _, severity := range []string{"critical", "high", "medium", "low", "negligible", "unknown"} {
-		counters := summary.Spec.Severities[severity]
-		if counters["all"] == nil || counters["relevant"] == nil {
-			t.Errorf("the summary %s/%s lacks the %s counters: %v", first.Namespace, first.Name, severity, summary.Spec.Severities)
+		if _, ok := summary.Spec.Severities[severity]["all"]; !ok {
+			t.Errorf("the summary %s/%s lacks the %s counter: %v", first.Namespace, first.Name, severity, summary.Spec.Severities)
 		}
 	}
-	t.Logf("the hub holds %d summaries and %d manifests", len(summaries.Items), len(manifests.Items))
+	t.Logf("the hub holds the summary %s/%s with %v, and %d manifests", first.Namespace, first.Name, summary.Spec.Severities, len(manifests.Items))
 }
