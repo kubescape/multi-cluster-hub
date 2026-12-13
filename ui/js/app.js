@@ -312,8 +312,10 @@ function wireModals() {
 /* ============ Vulnerabilities page ============ */
 
 var severities = ["critical", "high", "medium", "low", "negligible", "unknown"];
-var vulnFilters = { cluster: "", namespace: "", severity: "" };
-var vulnClusters = {}; // the clusters of the last answer, by name
+/* The filters that every list of workload data in the API takes. */
+var filterNames = ["cluster", "namespace", "kind", "workload", "container"];
+var vulnFilters = { cluster: "", namespace: "", kind: "", workload: "", container: "" };
+var vulnSeverity = ""; // filters only the rows of the table
 var vulnLoads = 0; // only the newest load may show its answer
 
 /* Shows the counts of one severity as "all / relevant". */
@@ -323,79 +325,74 @@ function countsPill(severity, counts) {
     counts.relevant + ' relevant">' + counts.all + " / " + counts.relevant + "</span>";
 }
 
+/* The query string of the parameters that are set. */
+function query(params) {
+  var parts = Object.keys(params).filter(function (k) { return params[k]; }).map(function (k) {
+    return k + "=" + encodeURIComponent(params[k]);
+  });
+  return parts.length ? "?" + parts.join("&") : "";
+}
+
+/* The hub filters and adds up. The page only shows its answers. */
 function renderVulnerabilities() {
+  var load = ++vulnLoads;
+  var filters = query(vulnFilters);
   Promise.all([
     api("GET", "api/v1/clusters"),
-    api("GET", "api/v1/vulnerabilities"),
-    api("GET", "api/v1/vulnerabilities/workloads")
+    api("GET", "api/v1/filters" + filters),
+    api("GET", "api/v1/vulnerabilities" + filters),
+    api("GET", "api/v1/vulnerabilities/workloads" + query(Object.assign({ severity: vulnSeverity }, vulnFilters)))
   ]).then(function (answers) {
-    showVulnerabilities(answers[0].items, answers[1].items, answers[2].items);
+    if (load !== vulnLoads) return;
+    var clusters = {};
+    answers[0].items.forEach(function (c) { clusters[c.name] = c; });
+    setAsOf("vuln-asof", answers[0].items);
+    filterNames.forEach(function (name) {
+      fillSelect("#vuln-filter-" + name, answers[1][name + "s"], vulnFilters[name]);
+    });
+    showVulnCards(answers[2].items, clusters);
+    showVulnTable(answers[3].items, clusters);
   }).catch(function (err) {
+    if (load !== vulnLoads) return;
     $("#vuln-cluster-cards").innerHTML = "";
     $("#vuln-table-wrap").innerHTML =
       '<p class="form-error">Cannot load the vulnerabilities: ' + esc(err.message) + "</p>";
   });
 }
 
-function showVulnerabilities(clusters, totals, rows) {
-  setAsOf("vuln-asof", clusters);
-  vulnRows = rows;
-  vulnClusters = {};
-  clusters.forEach(function (c) { vulnClusters[c.name] = c; });
-  var totalOf = {};
-  totals.forEach(function (t) { totalOf[t.cluster] = t; });
-
-  $("#vuln-cluster-cards").innerHTML = clusters.map(function (c) {
-    var total = totalOf[c.name];
-    return '<div class="card"><h3>' + esc(c.name) + (c.dataAsOf ? staleBadge(c.dataAsOf) : "") + "</h3>" +
-      (total
-        ? '<div class="sev-line">' +
-          severities.map(function (s) { return countsPill(s, total[s]); }).join("") + "</div>"
-        : '<div class="card-sub">no vulnerability scans synced</div>') +
-      '<div class="card-sub">' +
-      (c.dataAsOf ? "data as of " + esc(fmtAgo(c.dataAsOf)) : "no data received yet") + "</div></div>";
+function showVulnCards(totals, clusters) {
+  $("#vuln-cluster-cards").innerHTML = totals.map(function (t) {
+    var asOf = clusters[t.cluster] && clusters[t.cluster].dataAsOf;
+    return '<div class="card"><h3>' + esc(t.cluster) + (asOf ? staleBadge(asOf) : "") + "</h3>" +
+      '<div class="sev-line">' +
+      severities.map(function (s) { return countsPill(s, t[s]); }).join("") + "</div>" +
+      (asOf ? '<div class="card-sub">data as of ' + esc(fmtAgo(asOf)) + "</div>" : "") + "</div>";
   }).join("");
-
-  var namespaces = [];
-  rows.forEach(function (r) { if (namespaces.indexOf(r.namespace) < 0) namespaces.push(r.namespace); });
-  vulnFilters.cluster = fillSelect("#vuln-filter-cluster",
-    clusters.map(function (c) { return c.name; }), vulnFilters.cluster);
-  vulnFilters.namespace = fillSelect("#vuln-filter-namespace", namespaces.sort(), vulnFilters.namespace);
-  $("#vuln-filter-severity").value = vulnFilters.severity;
-
-  renderVulnTable();
 }
 
-/* Fills a select and returns its value: current, or "" when current is no longer an option. */
+/* Fills a select. A current value that is not among the values stays as an option. */
 function fillSelect(sel, values, current) {
   var el = $(sel);
   var allLabel = el.options[0].textContent;
+  if (current && values.indexOf(current) < 0) values = values.concat(current);
   el.innerHTML = '<option value="">' + esc(allLabel) + "</option>" +
     values.map(function (v) { return '<option value="' + esc(v) + '">' + esc(v) + "</option>"; }).join("");
-  el.value = values.indexOf(current) < 0 ? "" : current;
-  return el.value;
+  el.value = current || "";
 }
 
-function renderVulnTable() {
-  var rows = vulnRows.filter(function (r) {
-    if (vulnFilters.cluster && r.cluster !== vulnFilters.cluster) return false;
-    if (vulnFilters.namespace && r.namespace !== vulnFilters.namespace) return false;
-    if (vulnFilters.severity && r[vulnFilters.severity].all === 0) return false;
-    return true;
-  });
-
+function showVulnTable(rows, clusters) {
   var html;
-  if (vulnRows.length === 0) {
-    html = '<p class="hint">No vulnerability scans have reached the hub yet.</p>';
-  } else if (rows.length === 0) {
-    html = '<p class="hint">No workloads match the current filters.</p>';
+  if (rows.length === 0) {
+    html = query(vulnFilters) || vulnSeverity
+      ? '<p class="hint">No workloads match the current filters.</p>'
+      : '<p class="hint">No vulnerability scans have reached the hub yet.</p>';
   } else {
     html = "<table><thead><tr>" +
       "<th>Workload</th><th>Kind</th><th>Cluster</th><th>Namespace</th><th>Container</th>" +
       severities.map(function (s) { return "<th>" + s + "</th>"; }).join("") +
       "</tr></thead><tbody>" +
       rows.map(function (r) {
-        var cl = vulnClusters[r.cluster];
+        var cl = clusters[r.cluster];
         return '<tr class="clickable" data-workload="' + esc(r.workload) + '" title="Open workload detail">' +
           "<td><strong>" + esc(r.workload) + "</strong></td>" +
           "<td>" + esc(r.kind) + "</td>" +
@@ -417,14 +414,13 @@ function renderVulnTable() {
 }
 
 function wireVulnFilters() {
-  $("#vuln-filter-cluster").addEventListener("change", function () {
-    vulnFilters.cluster = this.value; renderVulnTable();
-  });
-  $("#vuln-filter-namespace").addEventListener("change", function () {
-    vulnFilters.namespace = this.value; renderVulnTable();
+  filterNames.forEach(function (name) {
+    $("#vuln-filter-" + name).addEventListener("change", function () {
+      vulnFilters[name] = this.value; renderVulnerabilities();
+    });
   });
   $("#vuln-filter-severity").addEventListener("change", function () {
-    vulnFilters.severity = this.value; renderVulnTable();
+    vulnSeverity = this.value; renderVulnerabilities();
   });
 }
 

@@ -104,9 +104,13 @@ paths:
       summary: Severity totals per cluster.
       parameters:
         - $ref: "#/components/parameters/ClusterQuery"
+        - $ref: "#/components/parameters/NamespaceQuery"
+        - $ref: "#/components/parameters/KindQuery"
+        - $ref: "#/components/parameters/WorkloadQuery"
+        - $ref: "#/components/parameters/ContainerQuery"
       responses:
         "200":
-          description: One entry per cluster that synced vulnerability data, ordered by cluster name. Each adds up the cluster's workload containers.
+          description: One entry per cluster that has workload containers under the filters, ordered by cluster name. Each adds up those containers.
           content:
             application/json:
               schema:
@@ -128,6 +132,9 @@ paths:
       parameters:
         - $ref: "#/components/parameters/ClusterQuery"
         - $ref: "#/components/parameters/NamespaceQuery"
+        - $ref: "#/components/parameters/KindQuery"
+        - $ref: "#/components/parameters/WorkloadQuery"
+        - $ref: "#/components/parameters/ContainerQuery"
         - name: severity
           in: query
           description: Keep only rows with at least one vulnerability of this severity.
@@ -188,9 +195,11 @@ paths:
             type: string
         - $ref: "#/components/parameters/ClusterQuery"
         - $ref: "#/components/parameters/NamespaceQuery"
+        - $ref: "#/components/parameters/KindQuery"
+        - $ref: "#/components/parameters/ContainerQuery"
       responses:
         "200":
-          description: One entry per cluster, namespace, and kind that has a scanned workload of this name, in that order. Empty when the filters match none.
+          description: One entry per cluster, namespace, and kind that has a scanned workload of this name, in that order, with the containers that the filters keep. Empty when the filters match none.
           content:
             application/json:
               schema:
@@ -206,27 +215,28 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
-  /api/v1/namespaces:
+  /api/v1/filters:
     get:
       tags: [workloads]
-      operationId: listNamespaces
-      summary: Namespaces that have scanned workloads.
-      description: The values that the `namespace` filter of the other endpoints can match.
+      operationId: listFilterOptions
+      summary: The values that the five filters can take.
+      description: |
+        Every list of workload data takes the filters `cluster`, `namespace`, `kind`,
+        `workload` and `container`. Each list here holds the values of one filter
+        that scanned workload containers have under the other four filters.
       parameters:
         - $ref: "#/components/parameters/ClusterQuery"
+        - $ref: "#/components/parameters/NamespaceQuery"
+        - $ref: "#/components/parameters/KindQuery"
+        - $ref: "#/components/parameters/WorkloadQuery"
+        - $ref: "#/components/parameters/ContainerQuery"
       responses:
         "200":
-          description: Namespace names, each once, ordered by name.
+          description: Each value once, ordered by name.
           content:
             application/json:
               schema:
-                type: object
-                required: [items]
-                properties:
-                  items:
-                    type: array
-                    items:
-                      type: string
+                $ref: "#/components/schemas/FilterOptions"
         "401":
           $ref: "#/components/responses/Unauthorized"
 
@@ -426,6 +436,24 @@ components:
       description: Keep only this namespace.
       schema:
         type: string
+    KindQuery:
+      name: kind
+      in: query
+      description: Keep only the workloads of this kind, in lower case, for example `deployment`.
+      schema:
+        type: string
+    WorkloadQuery:
+      name: workload
+      in: query
+      description: Keep only the workloads with this name.
+      schema:
+        type: string
+    ContainerQuery:
+      name: container
+      in: query
+      description: Keep only the containers with this name.
+      schema:
+        type: string
     GroupPath:
       name: group
       in: path
@@ -586,6 +614,31 @@ components:
         helmCommand:
           type: string
           description: Installs or upgrades the Kubescape operator on the member cluster so that it syncs to this hub.
+
+    FilterOptions:
+      type: object
+      required: [clusters, namespaces, kinds, workloads, containers]
+      properties:
+        clusters:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClusterName"
+        namespaces:
+          type: array
+          items:
+            type: string
+        kinds:
+          type: array
+          items:
+            type: string
+        workloads:
+          type: array
+          items:
+            type: string
+        containers:
+          type: array
+          items:
+            type: string
 
     ClusterVulnerabilities:
       allOf:

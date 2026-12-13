@@ -19,9 +19,33 @@ func withSeverities(body map[string]any, counts views.SeverityCounts) map[string
 	return body
 }
 
+// filterOf reads the five filters that every list of workload data takes.
+func filterOf(r *http.Request) views.Filter {
+	query := r.URL.Query()
+	return views.Filter{
+		Cluster: query.Get("cluster"), Namespace: query.Get("namespace"), Kind: query.Get("kind"),
+		Workload: query.Get("workload"), Container: query.Get("container"),
+	}
+}
+
+func listFilterOptions(vulnerabilities *views.Vulnerabilities) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		options, err := vulnerabilities.Options(r.Context(), filterOf(r))
+		if err != nil {
+			logger.L().Error("cannot read the filter options", helpers.Error(err))
+			writeError(w, http.StatusInternalServerError, "cannot read the filter options")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"clusters": options.Clusters, "namespaces": options.Namespaces, "kinds": options.Kinds,
+			"workloads": options.Workloads, "containers": options.Containers,
+		})
+	}
+}
+
 func listVulnerabilityTotals(vulnerabilities *views.Vulnerabilities) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		totals, err := vulnerabilities.Totals(r.Context(), r.URL.Query().Get("cluster"))
+		totals, err := vulnerabilities.Totals(r.Context(), filterOf(r))
 		if err != nil {
 			logger.L().Error("cannot read the vulnerability totals", helpers.Error(err))
 			writeError(w, http.StatusInternalServerError, "cannot read the vulnerabilities")
@@ -37,10 +61,7 @@ func listVulnerabilityTotals(vulnerabilities *views.Vulnerabilities) http.Handle
 
 func listWorkloadVulnerabilities(vulnerabilities *views.Vulnerabilities) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		query := r.URL.Query()
-		workloads, err := vulnerabilities.Workloads(r.Context(), views.WorkloadFilter{
-			Cluster: query.Get("cluster"), Namespace: query.Get("namespace"), Severity: query.Get("severity"),
-		})
+		workloads, err := vulnerabilities.Workloads(r.Context(), filterOf(r), r.URL.Query().Get("severity"))
 		if errors.Is(err, views.ErrUnknownSeverity) {
 			writeError(w, http.StatusBadRequest, "severity: use one of "+strings.Join(views.Severities, ", "))
 			return
@@ -61,25 +82,9 @@ func listWorkloadVulnerabilities(vulnerabilities *views.Vulnerabilities) http.Ha
 	}
 }
 
-func listNamespaces(vulnerabilities *views.Vulnerabilities) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		namespaces, err := vulnerabilities.Namespaces(r.Context(), r.URL.Query().Get("cluster"))
-		if err != nil {
-			logger.L().Error("cannot read the namespaces", helpers.Error(err))
-			writeError(w, http.StatusInternalServerError, "cannot read the namespaces")
-			return
-		}
-		if namespaces == nil {
-			namespaces = []string{}
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"items": namespaces})
-	}
-}
-
 func getWorkload(vulnerabilities *views.Vulnerabilities) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		query := r.URL.Query()
-		instances, err := vulnerabilities.Workload(r.Context(), r.PathValue("name"), query.Get("cluster"), query.Get("namespace"))
+		instances, err := vulnerabilities.Workload(r.Context(), r.PathValue("name"), filterOf(r))
 		if errors.Is(err, hub.ErrNotFound) {
 			writeError(w, http.StatusNotFound, "no such workload")
 			return

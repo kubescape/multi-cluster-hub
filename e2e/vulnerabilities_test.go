@@ -180,11 +180,14 @@ func TestVulnerabilityResultsReachTheHub(t *testing.T) {
 		t.Errorf("GET /api/v1/workloads/scanned returns %+v, want the scanned workload with the counts %v", i, all)
 	}
 
-	var namespaces struct{ Items []string }
-	if err := getJSON(running.url+"/api/v1/namespaces?cluster="+clusterName, &namespaces); err != nil {
+	var options struct{ Clusters, Namespaces, Kinds, Workloads, Containers []string }
+	path = "/api/v1/filters?cluster=" + clusterName + "&namespace=" + scannedNamespace
+	if err := getJSON(running.url+path, &options); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(namespaces.Items, scannedNamespace) {
-		t.Errorf("GET /api/v1/namespaces returns %v, want it to hold %s", namespaces.Items, scannedNamespace)
+	if !slices.Contains(options.Clusters, clusterName) || !slices.Contains(options.Namespaces, scannedNamespace) ||
+		!slices.Equal(options.Kinds, []string{"deployment"}) || !slices.Equal(options.Workloads, []string{"scanned"}) ||
+		!slices.Equal(options.Containers, []string{"alpine"}) {
+		t.Errorf("GET %s returns %+v, want the cluster, the namespace and the scanned workload's kind, name and container", path, options)
 	}
 }

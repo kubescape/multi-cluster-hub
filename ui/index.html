@@ -95,8 +95,6 @@
     <p class="hint">One row per container. Each count is <em>all / relevant</em>: all the
       vulnerabilities of the severity, and those in code that was loaded at runtime.</p>
 
-    <div class="cards-row" id="vuln-cluster-cards"></div>
-
     <div class="filters">
       <label>Cluster
         <select id="vuln-filter-cluster"><option value="">All clusters</option></select>
@@ -104,6 +102,20 @@
       <label>Namespace
         <select id="vuln-filter-namespace"><option value="">All namespaces</option></select>
       </label>
+      <label>Kind
+        <select id="vuln-filter-kind"><option value="">All kinds</option></select>
+      </label>
+      <label>Workload
+        <select id="vuln-filter-workload"><option value="">All workloads</option></select>
+      </label>
+      <label>Container
+        <select id="vuln-filter-container"><option value="">All containers</option></select>
+      </label>
+    </div>
+
+    <div class="cards-row" id="vuln-cluster-cards"></div>
+
+    <div class="filters">
       <label>Severity
         <select id="vuln-filter-severity">
           <option value="">Any severity</option>

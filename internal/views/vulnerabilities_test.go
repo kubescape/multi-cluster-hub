@@ -98,18 +98,22 @@ func TestTotals(t *testing.T) {
 	dev := views.ClusterVulnerabilities{Cluster: "dev", Counts: counts(1, 0, 0, 1)}
 	prod := views.ClusterVulnerabilities{Cluster: "prod", Counts: counts(2, 7, 1, 3)}
 	tests := []struct {
-		cluster string
-		want    []views.ClusterVulnerabilities
+		filter views.Filter
+		want   []views.ClusterVulnerabilities
 	}{
-		{"", []views.ClusterVulnerabilities{dev, prod}},
-		{"prod", []views.ClusterVulnerabilities{prod}},
-		{"empty", nil},
-		{"unknown", nil},
+		{views.Filter{}, []views.ClusterVulnerabilities{dev, prod}},
+		{views.Filter{Cluster: "prod"}, []views.ClusterVulnerabilities{prod}},
+		{views.Filter{Cluster: "empty"}, nil},
+		{views.Filter{Cluster: "unknown"}, nil},
+		{views.Filter{Namespace: "web"}, []views.ClusterVulnerabilities{dev, {Cluster: "prod", Counts: counts(2, 7, 1, 2)}}},
+		{views.Filter{Kind: "statefulset"}, nil},
+		{views.Filter{Workload: "db"}, []views.ClusterVulnerabilities{{Cluster: "prod", Counts: counts(0, 0, 0, 1)}}},
+		{views.Filter{Container: "nginx"}, []views.ClusterVulnerabilities{dev, {Cluster: "prod", Counts: counts(2, 3, 1, 1)}}},
 	}
 	for _, tt := range tests {
-		got, err := vulnerabilities.Totals(t.Context(), tt.cluster)
+		got, err := vulnerabilities.Totals(t.Context(), tt.filter)
 		if err != nil || !reflect.DeepEqual(got, tt.want) {
-			t.Errorf("Totals(%q) = %+v, %v, want %+v", tt.cluster, got, err, tt.want)
+			t.Errorf("Totals(%+v) = %+v, %v, want %+v", tt.filter, got, err, tt.want)
 		}
 	}
 }
@@ -117,21 +121,26 @@ func TestTotals(t *testing.T) {
 func TestWorkloads(t *testing.T) {
 	vulnerabilities := twoClusters(t).vulnerabilities()
 	tests := []struct {
-		name   string
-		filter views.WorkloadFilter
-		want   []string
+		name     string
+		filter   views.Filter
+		severity string
+		want     []string
 	}{
-		{"all, ordered", views.WorkloadFilter{}, []string{"dev/web/shop/nginx", "prod/data/db/postgres", "prod/web/shop/cache", "prod/web/shop/nginx"}},
-		{"one cluster", views.WorkloadFilter{Cluster: "dev"}, []string{"dev/web/shop/nginx"}},
-		{"one namespace", views.WorkloadFilter{Namespace: "web"}, []string{"dev/web/shop/nginx", "prod/web/shop/cache", "prod/web/shop/nginx"}},
-		{"one severity", views.WorkloadFilter{Severity: "critical"}, []string{"dev/web/shop/nginx", "prod/web/shop/nginx"}},
-		{"a severity nothing has", views.WorkloadFilter{Severity: "low"}, nil},
-		{"all filters", views.WorkloadFilter{Cluster: "prod", Namespace: "web", Severity: "high"}, []string{"prod/web/shop/cache", "prod/web/shop/nginx"}},
-		{"unknown cluster", views.WorkloadFilter{Cluster: "unknown"}, nil},
+		{"all, ordered", views.Filter{}, "", []string{"dev/web/shop/nginx", "prod/data/db/postgres", "prod/web/shop/cache", "prod/web/shop/nginx"}},
+		{"one cluster", views.Filter{Cluster: "dev"}, "", []string{"dev/web/shop/nginx"}},
+		{"one namespace", views.Filter{Namespace: "web"}, "", []string{"dev/web/shop/nginx", "prod/web/shop/cache", "prod/web/shop/nginx"}},
+		{"one kind", views.Filter{Kind: "deployment"}, "", []string{"dev/web/shop/nginx", "prod/data/db/postgres", "prod/web/shop/cache", "prod/web/shop/nginx"}},
+		{"a kind nothing has", views.Filter{Kind: "statefulset"}, "", nil},
+		{"one workload", views.Filter{Workload: "db"}, "", []string{"prod/data/db/postgres"}},
+		{"one container", views.Filter{Container: "nginx"}, "", []string{"dev/web/shop/nginx", "prod/web/shop/nginx"}},
+		{"one severity", views.Filter{}, "critical", []string{"dev/web/shop/nginx", "prod/web/shop/nginx"}},
+		{"a severity nothing has", views.Filter{}, "low", nil},
+		{"all filters", views.Filter{Cluster: "prod", Namespace: "web", Kind: "deployment", Workload: "shop", Container: "cache"}, "high", []string{"prod/web/shop/cache"}},
+		{"unknown cluster", views.Filter{Cluster: "unknown"}, "", nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			workloads, err := vulnerabilities.Workloads(t.Context(), tt.filter)
+			workloads, err := vulnerabilities.Workloads(t.Context(), tt.filter, tt.severity)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -145,7 +154,7 @@ func TestWorkloads(t *testing.T) {
 		})
 	}
 
-	workloads, err := vulnerabilities.Workloads(t.Context(), views.WorkloadFilter{Cluster: "prod", Severity: "critical"})
+	workloads, err := vulnerabilities.Workloads(t.Context(), views.Filter{Cluster: "prod"}, "critical")
 	want := []views.WorkloadVulnerabilities{{
 		Cluster: "prod", Namespace: "web", Kind: "deployment", Workload: "shop", Container: "nginx", Image: "nginx:1",
 		Counts: counts(2, 3, 1, 1),
@@ -154,27 +163,47 @@ func TestWorkloads(t *testing.T) {
 		t.Errorf("Workloads() = %+v, %v, want %+v", workloads, err, want)
 	}
 
-	if _, err := vulnerabilities.Workloads(t.Context(), views.WorkloadFilter{Severity: "severe"}); !errors.Is(err, views.ErrUnknownSeverity) {
+	if _, err := vulnerabilities.Workloads(t.Context(), views.Filter{}, "severe"); !errors.Is(err, views.ErrUnknownSeverity) {
 		t.Errorf("Workloads() with an unknown severity: error = %v, want ErrUnknownSeverity", err)
 	}
 }
 
-func TestNamespaces(t *testing.T) {
-	vulnerabilities := twoClusters(t).vulnerabilities()
+func TestOptions(t *testing.T) {
+	f := twoClusters(t)
+	f.summaryOf("statefulset", "dev", "data", "db", "postgres", 0, 0, 0)
+	vulnerabilities := f.vulnerabilities()
+	none := []string{}
 	tests := []struct {
-		cluster string
-		want    []string
+		name   string
+		filter views.Filter
+		want   views.FilterOptions
 	}{
-		{"", []string{"data", "web"}},
-		{"dev", []string{"web"}},
-		{"empty", nil},
-		{"unknown", nil},
+		{"no filter: every value, sorted", views.Filter{}, views.FilterOptions{
+			Clusters: []string{"dev", "prod"}, Namespaces: []string{"data", "web"}, Kinds: []string{"deployment", "statefulset"},
+			Workloads: []string{"db", "shop"}, Containers: []string{"cache", "nginx", "postgres"},
+		}},
+		{"a filter narrows the other lists, not its own", views.Filter{Kind: "statefulset"}, views.FilterOptions{
+			Clusters: []string{"dev"}, Namespaces: []string{"data"}, Kinds: []string{"deployment", "statefulset"},
+			Workloads: []string{"db"}, Containers: []string{"postgres"},
+		}},
+		{"two filters", views.Filter{Cluster: "prod", Namespace: "web"}, views.FilterOptions{
+			Clusters: []string{"dev", "prod"}, Namespaces: []string{"data", "web"}, Kinds: []string{"deployment"},
+			Workloads: []string{"shop"}, Containers: []string{"cache", "nginx"},
+		}},
+		{"filters that match nothing together", views.Filter{Cluster: "dev", Container: "cache"}, views.FilterOptions{
+			Clusters: []string{"prod"}, Namespaces: none, Kinds: none, Workloads: none, Containers: []string{"nginx", "postgres"},
+		}},
+		{"unknown cluster", views.Filter{Cluster: "unknown"}, views.FilterOptions{
+			Clusters: []string{"dev", "prod"}, Namespaces: none, Kinds: none, Workloads: none, Containers: none,
+		}},
 	}
 	for _, tt := range tests {
-		got, err := vulnerabilities.Namespaces(t.Context(), tt.cluster)
-		if err != nil || !reflect.DeepEqual(got, tt.want) {
-			t.Errorf("Namespaces(%q) = %v, %v, want %v", tt.cluster, got, err, tt.want)
-		}
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := vulnerabilities.Options(t.Context(), tt.filter)
+			if err != nil || !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("Options(%+v) = %+v, %v, want %+v", tt.filter, got, err, tt.want)
+			}
+		})
 	}
 }
 
@@ -183,20 +212,24 @@ func TestWorkload(t *testing.T) {
 	f.summaryOf("statefulset", "prod", "web", "shop", "nginx", 0, 0, 0)
 	vulnerabilities := f.vulnerabilities()
 	tests := []struct {
-		title                    string
-		name, cluster, namespace string
-		want                     []string
+		title  string
+		name   string
+		filter views.Filter
+		want   []string
 	}{
-		{"everywhere, ordered", "shop", "", "", []string{"dev/web/deployment: nginx", "prod/web/deployment: cache nginx", "prod/web/statefulset: nginx"}},
-		{"one cluster", "shop", "dev", "", []string{"dev/web/deployment: nginx"}},
-		{"one namespace", "db", "", "data", []string{"prod/data/deployment: postgres"}},
-		{"a namespace without it", "shop", "", "data", nil},
-		{"a cluster without it", "db", "dev", "", nil},
-		{"unknown cluster", "shop", "unknown", "", nil},
+		{"everywhere, ordered", "shop", views.Filter{}, []string{"dev/web/deployment: nginx", "prod/web/deployment: cache nginx", "prod/web/statefulset: nginx"}},
+		{"one cluster", "shop", views.Filter{Cluster: "dev"}, []string{"dev/web/deployment: nginx"}},
+		{"one namespace", "db", views.Filter{Namespace: "data"}, []string{"prod/data/deployment: postgres"}},
+		{"one kind", "shop", views.Filter{Kind: "statefulset"}, []string{"prod/web/statefulset: nginx"}},
+		{"one container", "shop", views.Filter{Container: "cache"}, []string{"prod/web/deployment: cache"}},
+		{"the name wins over a workload filter", "shop", views.Filter{Workload: "db", Cluster: "dev"}, []string{"dev/web/deployment: nginx"}},
+		{"a namespace without it", "shop", views.Filter{Namespace: "data"}, nil},
+		{"a cluster without it", "db", views.Filter{Cluster: "dev"}, nil},
+		{"unknown cluster", "shop", views.Filter{Cluster: "unknown"}, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.title, func(t *testing.T) {
-			instances, err := vulnerabilities.Workload(t.Context(), tt.name, tt.cluster, tt.namespace)
+			instances, err := vulnerabilities.Workload(t.Context(), tt.name, tt.filter)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -214,7 +247,7 @@ func TestWorkload(t *testing.T) {
 		})
 	}
 
-	instances, err := vulnerabilities.Workload(t.Context(), "shop", "dev", "web")
+	instances, err := vulnerabilities.Workload(t.Context(), "shop", views.Filter{Cluster: "dev", Namespace: "web"})
 	want := []views.WorkloadInstance{{
 		Cluster: "dev", Namespace: "web", Kind: "deployment", Workload: "shop",
 		Containers: []views.Container{{Container: "nginx", Image: "nginx:1", Counts: counts(1, 0, 0, 1)}},
@@ -223,7 +256,7 @@ func TestWorkload(t *testing.T) {
 		t.Errorf("Workload() = %+v, %v, want %+v", instances, err, want)
 	}
 
-	if _, err := vulnerabilities.Workload(t.Context(), "nginx", "", ""); !errors.Is(err, hub.ErrNotFound) {
+	if _, err := vulnerabilities.Workload(t.Context(), "nginx", views.Filter{}); !errors.Is(err, hub.ErrNotFound) {
 		t.Errorf("Workload() with a name no workload has: error = %v, want ErrNotFound", err)
 	}
 }

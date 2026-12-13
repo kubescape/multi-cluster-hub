@@ -47,6 +47,7 @@ func TestVulnerabilityEndpoints(t *testing.T) {
 		`,"image":"docker.io/library/busybox:1.36",` + restOfCounts + `,` + noCounts +
 		`}],"kind":"deployment","namespace":"hub-e2e-vuln","workload":"scanned"}]}`
 	const none = `{"items":[]}`
+	const options = `{"clusters":["prod"],"containers":["second"],"kinds":["deployment"],"namespaces":["hub-e2e-vuln"],"workloads":["scanned"]}`
 	tests := []struct {
 		path string
 		want string
@@ -55,18 +56,22 @@ func TestVulnerabilityEndpoints(t *testing.T) {
 		{"/api/v1/vulnerabilities?cluster=prod", total},
 		{"/api/v1/vulnerabilities?cluster=dev", none},
 		{"/api/v1/vulnerabilities?cluster=unknown", none},
+		{"/api/v1/vulnerabilities?namespace=hub-e2e-vuln&kind=deployment&workload=scanned&container=second", total},
+		{"/api/v1/vulnerabilities?container=first", none},
 		{"/api/v1/vulnerabilities/workloads", workload},
 		{"/api/v1/vulnerabilities/workloads?cluster=prod&namespace=hub-e2e-vuln&severity=medium", workload},
 		{"/api/v1/vulnerabilities/workloads?cluster=dev", none},
 		{"/api/v1/vulnerabilities/workloads?namespace=default", none},
 		{"/api/v1/vulnerabilities/workloads?severity=high", none},
+		{"/api/v1/vulnerabilities/workloads?kind=deployment&workload=scanned&container=second", workload},
+		{"/api/v1/vulnerabilities/workloads?kind=statefulset", none},
 		{"/api/v1/workloads/scanned", instance},
-		{"/api/v1/workloads/scanned?cluster=prod&namespace=hub-e2e-vuln", instance},
+		{"/api/v1/workloads/scanned?cluster=prod&namespace=hub-e2e-vuln&kind=deployment&container=second", instance},
 		{"/api/v1/workloads/scanned?cluster=dev", none},
-		{"/api/v1/workloads/scanned?namespace=default", none},
-		{"/api/v1/namespaces", `{"items":["hub-e2e-vuln"]}`},
-		{"/api/v1/namespaces?cluster=prod", `{"items":["hub-e2e-vuln"]}`},
-		{"/api/v1/namespaces?cluster=dev", none},
+		{"/api/v1/workloads/scanned?container=first", none},
+		{"/api/v1/filters", options},
+		{"/api/v1/filters?cluster=prod&namespace=hub-e2e-vuln&kind=deployment&workload=scanned&container=second", options},
+		{"/api/v1/filters?cluster=dev", `{"clusters":["prod"],"containers":[],"kinds":[],"namespaces":[],"workloads":[]}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.path, func(t *testing.T) {
