@@ -123,6 +123,7 @@ func main() {
 		Settings:       sqlstore.NewSettings(db, cfg.ExternalAddress),
 		Credentials:    sqlstore.NewCredentialStore(db),
 		Registry:       registry,
+		Objects:        ingester,
 		NewSyncAdapter: func() adapters.Adapter { return syncadapter.New(ingester, registry, adapterOptions) },
 		SyncMessageLog: syncMessageLog,
 	})

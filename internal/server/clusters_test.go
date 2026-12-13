@@ -5,14 +5,36 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kubescape/multi-cluster-hub/internal/hub"
+	"github.com/kubescape/multi-cluster-hub/internal/ingest"
 )
+
+var configMaps = hub.Kind{Version: "v1", Resource: "configmaps"}
 
 func (s testStores) handler() http.Handler {
 	return NewHandler(Options{Settings: s.settings, Credentials: s.credentials, Registry: s.registry})
+}
+
+// objectsHandler serves the routes that read objects, and returns the ingester that holds them.
+func (s testStores) objectsHandler(t *testing.T) (http.Handler, *ingest.Ingester) {
+	t.Helper()
+	ingester := hubIngester(t, s)
+	return NewHandler(Options{Settings: s.settings, Credentials: s.credentials, Registry: s.registry, Objects: ingester}), ingester
+}
+
+// put stores an object of the cluster "prod".
+func (s testStores) put(t *testing.T, ingester *ingest.Ingester, kind hub.Kind, namespace, name, object string) hub.ObjectKey {
+	t.Helper()
+	key := hub.ObjectKey{Cluster: hub.ClusterID(s.account), Kind: kind, Namespace: namespace, Name: name}
+	if err := ingester.Put(t.Context(), key, []byte(object)); err != nil {
+		t.Fatal(err)
+	}
+	return key
 }
 
 func call(handler http.Handler, method, path, body string) *httptest.ResponseRecorder {
@@ -108,11 +130,18 @@ func TestAddClusterNeedsAnExternalAddress(t *testing.T) {
 
 func TestListClusters(t *testing.T) {
 	s := newStores(t)
-	handler := s.handler()
+	handler, ingester := s.objectsHandler(t)
 	if rec := call(handler, http.MethodPost, "/api/v1/clusters", `{"name": "dev"}`); rec.Code != http.StatusCreated {
 		t.Fatalf("add: status = %d", rec.Code)
 	}
 	if err := s.registry.Connect(t.Context(), hub.ClusterID(s.account), "c1", func() {}); err != nil {
+		t.Fatal(err)
+	}
+	summaries := hub.Kind{Group: "spdx.softwarecomposition.kubescape.io", Version: "v1beta1", Resource: "vulnerabilitymanifestsummaries"}
+	s.put(t, ingester, summaries, "default", "web", `{"metadata":{"name":"web"}}`)
+	s.put(t, ingester, configMaps, "default", "a", `{"metadata":{"name":"a"}}`)
+	newest, err := ingester.Stat(t.Context(), s.put(t, ingester, configMaps, "prod", "b", `{"metadata":{"name":"b"}}`))
+	if err != nil {
 		t.Fatal(err)
 	}
 
@@ -130,14 +159,24 @@ func TestListClusters(t *testing.T) {
 		t.Fatalf("items = %+v, want dev and prod", list.Items)
 	}
 	dev, prod := list.Items[0], list.Items[1]
-	if dev.Name != "dev" || dev.Status != "Disconnected" || dev.LastSeen != nil {
-		t.Errorf("dev = %+v, want disconnected and never seen", dev)
+	if dev.Name != "dev" || dev.Status != "Disconnected" || dev.LastSeen != nil || dev.ObjectCount != 0 {
+		t.Errorf("dev = %+v, want disconnected, never seen and without objects", dev)
 	}
 	if prod.Name != "prod" || string(prod.ID) != s.account || prod.Status != "Connected" || prod.LastSeen == nil {
 		t.Errorf("prod = %+v, want connected and seen", prod)
 	}
-	// The spec requires these fields even while the hub stores no objects.
-	if !strings.Contains(rec.Body.String(), `"dataAsOf":null`) || !strings.Contains(rec.Body.String(), `"syncedKinds":[]`) {
+	wantKinds := []kindCount{
+		{Group: "", Version: "v1", Resource: "configmaps", Objects: 2},
+		{Group: summaries.Group, Version: "v1beta1", Resource: "vulnerabilitymanifestsummaries", Objects: 1},
+	}
+	if prod.ObjectCount != 3 || !slices.Equal(prod.SyncedKinds, wantKinds) {
+		t.Errorf("prod has %d objects of %+v, want 3 of %+v", prod.ObjectCount, prod.SyncedKinds, wantKinds)
+	}
+	if prod.DataAsOf == nil || !prod.DataAsOf.Equal(newest.SyncedAt) || prod.DataAsOf.Location() != time.UTC {
+		t.Errorf("prod dataAsOf = %v, want %v in UTC", prod.DataAsOf, newest.SyncedAt.UTC())
+	}
+	// The spec requires these fields even for a cluster without objects.
+	if !strings.Contains(rec.Body.String(), `"dataAsOf":null,"objectCount":0,"syncedKinds":[]`) {
 		t.Errorf("body = %s", rec.Body)
 	}
 }

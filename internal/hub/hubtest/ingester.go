@@ -5,9 +5,17 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/kubescape/multi-cluster-hub/internal/hub"
 )
+
+func mustStat(t *testing.T, ingester hub.Ingester, k hub.ObjectKey) hub.ObjectMeta {
+	t.Helper()
+	stat, err := ingester.Stat(t.Context(), k)
+	noError(t, err)
+	return stat
+}
 
 // Ingester runs the contract tests. The ingester must hash objects with Checksum.
 func Ingester(t *testing.T, newIngester func(t *testing.T) hub.Ingester) {
@@ -121,6 +129,9 @@ func Ingester(t *testing.T, newIngester func(t *testing.T) hub.Ingester) {
 
 	t.Run("list, counts and purge are per cluster", func(t *testing.T) {
 		ingester, ctx := newIngester(t), t.Context()
+		if newest, err := ingester.NewestSync(ctx, "a"); err != nil || !newest.IsZero() {
+			t.Errorf("NewestSync(a) without objects = %v, %v, want the zero time", newest, err)
+		}
 		inB := key("b", pods, "default", "other")
 		for _, k := range []hub.ObjectKey{
 			key("a", pods, "prod", "api"),
@@ -140,6 +151,17 @@ func Ingester(t *testing.T, newIngester func(t *testing.T) hub.Ingester) {
 		noError(t, err)
 		if want := map[hub.Kind]int{pods: 2, nodes: 1}; !reflect.DeepEqual(counts, want) {
 			t.Errorf("Counts(a) = %v, want %v", counts, want)
+		}
+		newest, err := ingester.NewestSync(ctx, "a")
+		noError(t, err)
+		var want time.Time
+		for _, m := range append(got, mustStat(t, ingester, key("a", nodes, "", "node-1"))) {
+			if m.SyncedAt.After(want) {
+				want = m.SyncedAt
+			}
+		}
+		if want.IsZero() || !newest.Equal(want) {
+			t.Errorf("NewestSync(a) = %v, want the newest SyncedAt %v", newest, want)
 		}
 
 		noError(t, ingester.Purge(ctx, "a"))

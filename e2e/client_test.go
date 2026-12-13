@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"maps"
 	"net"
 	"net/http"
@@ -98,11 +99,27 @@ func startLocalHubWithPasses(t *testing.T, interval, grace time.Duration) *local
 		Settings:       sqlstore.NewSettings(db, ""),
 		Credentials:    local.credentials,
 		Registry:       registry,
+		Objects:        ingester,
 		NewSyncAdapter: func() adapters.Adapter { return syncadapter.New(ingester, registry, options) },
 	}))
 	t.Cleanup(hubServer.Close)
 	local.url = hubServer.URL
 	return local
+}
+
+// get returns the body of a successful GET on the hub's API.
+func (h *localHub) get(t *testing.T, path string) []byte {
+	t.Helper()
+	response, err := http.Get(h.url + path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	body, err := io.ReadAll(response.Body)
+	if err != nil || response.StatusCode != http.StatusOK {
+		t.Fatalf("GET %s = %d %s (%v)", path, response.StatusCode, body, err)
+	}
+	return body
 }
 
 // memberCluster is a cluster registered at the hub, and the namespace whose config maps it syncs.
@@ -284,6 +301,34 @@ func TestHubFollowsTheClient(t *testing.T) {
 	cluster.holds(t, "added", map[string]string{"key": "1"})
 	setConfigMapKey(t, namespace, "added", "2")
 	cluster.holds(t, "added", map[string]string{"key": "2"})
+
+	// The API shows the hub's copy.
+	yaml := string(cluster.local.get(t, "/api/v1/raw/e2e/core/v1/configmaps/added?format=yaml&namespace="+namespace))
+	if !strings.Contains(yaml, "data:\n  key: \"2\"\n") || !strings.Contains(yaml, "\n  name: added\n") {
+		t.Errorf("the API returns this YAML for the config map:\n%s", yaml)
+	}
+	var objects struct{ Items []struct{ Name string } }
+	if err := json.Unmarshal(cluster.local.get(t, "/api/v1/raw/e2e/core/v1/configmaps"), &objects); err != nil {
+		t.Fatal(err)
+	}
+	var clusters struct {
+		Items []struct {
+			ObjectCount int
+			DataAsOf    *time.Time
+			SyncedKinds []struct {
+				Resource string
+				Objects  int
+			}
+		}
+	}
+	if err := json.Unmarshal(cluster.local.get(t, "/api/v1/clusters"), &clusters); err != nil {
+		t.Fatal(err)
+	}
+	shown := clusters.Items[0]
+	if len(objects.Items) < 2 || shown.ObjectCount != len(objects.Items) || shown.DataAsOf == nil ||
+		len(shown.SyncedKinds) != 1 || shown.SyncedKinds[0].Resource != "configmaps" || shown.SyncedKinds[0].Objects != len(objects.Items) {
+		t.Errorf("the API lists the config maps %+v and shows the cluster as %+v", objects.Items, shown)
+	}
 
 	// The hub lost the object: the client's patch has nothing to apply to.
 	if err := cluster.local.ingester.Delete(t.Context(), cluster.key("added")); err != nil {

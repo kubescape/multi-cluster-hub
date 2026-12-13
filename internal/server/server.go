@@ -25,6 +25,7 @@ type Options struct {
 	Settings    Settings
 	Credentials hub.CredentialStore
 	Registry    hub.Registry
+	Objects     Objects
 	// NewSyncAdapter returns the adapter for one sync connection.
 	NewSyncAdapter func() adapters.Adapter
 	// SyncMessageLog turns the debug mode on: it gets one JSON line for every
@@ -45,8 +46,10 @@ func NewHandler(opts Options) http.Handler {
 	mux.Handle("GET "+synchronizerPath, syncAuth(opts.Credentials, opts.Registry, syncHandler(opts.NewSyncAdapter, messages)))
 	mux.Handle("GET /api/v1/settings", getSettings(opts.Settings))
 	mux.Handle("PUT /api/v1/settings", updateSettings(opts.Settings))
-	mux.Handle("GET /api/v1/clusters", listClusters(opts.Registry))
+	mux.Handle("GET /api/v1/clusters", listClusters(opts.Registry, opts.Objects))
 	mux.Handle("POST /api/v1/clusters", addCluster(opts.Registry, opts.Credentials, opts.Settings))
+	mux.Handle("GET /api/v1/raw/{cluster}/{group}/{version}/{resource}", listObjects(opts.Registry, opts.Objects))
+	mux.Handle("GET /api/v1/raw/{cluster}/{group}/{version}/{resource}/{name}", getObject(opts.Registry, opts.Objects))
 	mux.Handle("GET /", http.FileServerFS(ui.Files))
 	return mux
 }

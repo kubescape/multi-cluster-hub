@@ -216,6 +216,15 @@ func (x *Index) Counts(ctx context.Context, cluster hub.ClusterID) (map[hub.Kind
 	return counts, rows.Err()
 }
 
+func (x *Index) NewestSync(ctx context.Context, cluster hub.ClusterID) (time.Time, error) {
+	var newest sql.NullInt64
+	err := x.db.QueryRowContext(ctx, `SELECT MAX(synced_at) FROM objects WHERE cluster_id = ?`, string(cluster)).Scan(&newest)
+	if err != nil || !newest.Valid {
+		return time.Time{}, err
+	}
+	return time.UnixMilli(newest.Int64), nil
+}
+
 func (x *Index) Rows(ctx context.Context, cluster hub.ClusterID, table string) ([]hub.Row, error) {
 	if !slices.Contains(x.rowTables, table) {
 		return nil, fmt.Errorf("%q is not a row table", table)

@@ -29,8 +29,8 @@ import (
 
 const waitTimeout = 5 * time.Second
 
-// hubAdapter is the hub's own adapter over a real ingester.
-func hubAdapter(t *testing.T, s testStores) (adapters.Adapter, *ingest.Ingester) {
+// hubIngester is a real ingester on the stores and a bucket of its own.
+func hubIngester(t *testing.T, s testStores) *ingest.Ingester {
 	t.Helper()
 	bucket := s3storetest.NewBucket(t)
 	blobs, err := s3store.Open(t.Context(), s3store.Options{
@@ -48,6 +48,13 @@ func hubAdapter(t *testing.T, s testStores) (adapters.Adapter, *ingest.Ingester)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return ingester
+}
+
+// hubAdapter is the hub's own adapter over a real ingester.
+func hubAdapter(t *testing.T, s testStores) (adapters.Adapter, *ingest.Ingester) {
+	t.Helper()
+	ingester := hubIngester(t, s)
 	return syncadapter.New(ingester, s.registry, syncadapter.Options{}), ingester
 }
 

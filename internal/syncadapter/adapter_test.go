@@ -71,6 +71,10 @@ func (g *recordingIngester) Counts(context.Context, hub.ClusterID) (map[hub.Kind
 	return nil, g.countsErr
 }
 
+func (g *recordingIngester) NewestSync(context.Context, hub.ClusterID) (time.Time, error) {
+	return time.Time{}, nil
+}
+
 func (g *recordingIngester) Stat(_ context.Context, key hub.ObjectKey) (hub.ObjectMeta, error) {
 	object, ok := g.object(key)
 	switch {
@@ -520,6 +524,7 @@ func hubWith(t *testing.T, s stores, ingester hub.Ingester) string {
 		Settings:       s.settings,
 		Credentials:    s.credentials,
 		Registry:       s.registry,
+		Objects:        ingester,
 		NewSyncAdapter: func() adapters.Adapter { return syncadapter.New(ingester, s.registry, syncadapter.Options{}) },
 	}))
 	t.Cleanup(hubServer.Close)
@@ -772,6 +777,7 @@ func TestHubBehindAPathPrefix(t *testing.T) {
 		Settings:       s.settings,
 		Credentials:    s.credentials,
 		Registry:       s.registry,
+		Objects:        newRecordingIngester(),
 		NewSyncAdapter: newAdapter,
 	})
 	gatewayRoutes := http.NewServeMux()

@@ -85,6 +85,36 @@ func Index(t *testing.T, newIndex func(t *testing.T) hub.Index) {
 		}
 	})
 
+	t.Run("newest sync", func(t *testing.T) {
+		index, ctx := newIndex(t), t.Context()
+		newest := func(cluster hub.ClusterID) time.Time {
+			t.Helper()
+			got, err := index.NewestSync(ctx, cluster)
+			noError(t, err)
+			return got
+		}
+		if got := newest("a"); !got.IsZero() {
+			t.Errorf("NewestSync(a) without objects = %v, want the zero time", got)
+		}
+
+		web, db := key("a", pods, "default", "web"), key("a", pods, "default", "db")
+		for k, age := range map[hub.ObjectKey]time.Duration{
+			web: time.Hour, db: 2 * time.Hour, key("b", pods, "default", "other"): 0,
+		} {
+			m := meta(k, "sum", "1")
+			m.SyncedAt = syncedAt.Add(-age)
+			noError(t, index.Upsert(ctx, m, nil))
+		}
+		if got, want := newest("a"), syncedAt.Add(-time.Hour); !got.Equal(want) {
+			t.Errorf("NewestSync(a) = %v, want %v", got, want)
+		}
+
+		noError(t, index.Delete(ctx, web))
+		if got, want := newest("a"), syncedAt.Add(-2*time.Hour); !got.Equal(want) {
+			t.Errorf("NewestSync(a) after a delete = %v, want %v", got, want)
+		}
+	})
+
 	t.Run("rows follow their object", func(t *testing.T) {
 		index, ctx := newIndex(t), t.Context()
 		web, db, other := key("a", pods, "default", "web"), key("a", pods, "default", "db"), key("b", pods, "default", "web")

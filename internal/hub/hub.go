@@ -80,6 +80,8 @@ type Ingester interface {
 	List(ctx context.Context, cluster ClusterID, kind Kind) ([]ObjectMeta, error)
 	// Counts returns the number of objects per kind in a cluster.
 	Counts(ctx context.Context, cluster ClusterID) (map[Kind]int, error)
+	// NewestSync returns the latest SyncedAt of a cluster's objects, or the zero time when it has none.
+	NewestSync(ctx context.Context, cluster ClusterID) (time.Time, error)
 	// Purge removes every object of a cluster.
 	Purge(ctx context.Context, cluster ClusterID) error
 }
@@ -118,6 +120,8 @@ type Index interface {
 	List(ctx context.Context, cluster ClusterID, kind Kind) ([]ObjectMeta, error)
 	// Counts returns the number of objects per kind in a cluster.
 	Counts(ctx context.Context, cluster ClusterID) (map[Kind]int, error)
+	// NewestSync returns the latest SyncedAt of a cluster's objects, or the zero time when it has none.
+	NewestSync(ctx context.Context, cluster ClusterID) (time.Time, error)
 	// Rows returns the derived rows of one table for a cluster in no particular order.
 	Rows(ctx context.Context, cluster ClusterID, table string) ([]Row, error)
 	// Purge removes everything of a cluster.

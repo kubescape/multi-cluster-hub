@@ -7,11 +7,11 @@ to the hub via a synchronizer, and the hub presents an aggregated,
 latest-state view across the fleet.
 
 This repository is work in progress. Member clusters can be added and can
-connect. The hub keeps a copy of the objects that they announce and follows
-their changes. At every connect, and then every `reconcileInterval` of the
-config file (`1h` by default), it catches up on what it missed. It turns away
-a synchronizer older than `v0.0.175`. The UI pages with a **sample data**
-badge show invented numbers.
+connect. The hub keeps a copy of their objects, follows their changes, and
+serves the copies under `/api/v1/raw`. At every connect, and then every
+`reconcileInterval` of the config file (`1h` by default), it catches up on
+what it missed. It turns away a synchronizer older than `v0.0.175`. The UI
+pages with a **sample data** badge show invented numbers.
 
 ## Running the service
 

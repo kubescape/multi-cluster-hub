@@ -189,6 +189,10 @@ func (g *Ingester) Counts(ctx context.Context, cluster hub.ClusterID) (map[hub.K
 	return g.index.Counts(ctx, cluster)
 }
 
+func (g *Ingester) NewestSync(ctx context.Context, cluster hub.ClusterID) (time.Time, error) {
+	return g.index.NewestSync(ctx, cluster)
+}
+
 func (g *Ingester) Purge(ctx context.Context, cluster hub.ClusterID) error {
 	if err := g.index.Purge(ctx, cluster); err != nil {
 		return err

@@ -1,11 +1,14 @@
 package server
 
 import (
+	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,8 +25,7 @@ var clusterName = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
 
 const maxClusterNameLength = 63
 
-// clusterBody is the Cluster schema of the API. Object counts and kinds stay
-// empty until the hub stores objects.
+// clusterBody is the Cluster schema of the API.
 type clusterBody struct {
 	ID          hub.ClusterID `json:"id"`
 	Name        string        `json:"name"`
@@ -31,11 +33,19 @@ type clusterBody struct {
 	LastSeen    *time.Time    `json:"lastSeen"`
 	DataAsOf    *time.Time    `json:"dataAsOf"`
 	ObjectCount int           `json:"objectCount"`
-	SyncedKinds []struct{}    `json:"syncedKinds"`
+	SyncedKinds []kindCount   `json:"syncedKinds"`
+}
+
+// kindCount is the KindCount schema of the API.
+type kindCount struct {
+	Group    string `json:"group"`
+	Version  string `json:"version"`
+	Resource string `json:"resource"`
+	Objects  int    `json:"objects"`
 }
 
 func newClusterBody(cluster hub.Cluster) clusterBody {
-	body := clusterBody{ID: cluster.ID, Name: cluster.Name, Status: "Disconnected", SyncedKinds: []struct{}{}}
+	body := clusterBody{ID: cluster.ID, Name: cluster.Name, Status: "Disconnected", SyncedKinds: []kindCount{}}
 	if cluster.Connected {
 		body.Status = "Connected"
 	}
@@ -46,7 +56,31 @@ func newClusterBody(cluster hub.Cluster) clusterBody {
 	return body
 }
 
-func listClusters(registry hub.Registry) http.HandlerFunc {
+// addObjects fills in what the cluster synced.
+func (body *clusterBody) addObjects(ctx context.Context, objects Objects) error {
+	counts, err := objects.Counts(ctx, body.ID)
+	if err != nil {
+		return err
+	}
+	for kind, count := range counts {
+		body.ObjectCount += count
+		body.SyncedKinds = append(body.SyncedKinds, kindCount{kind.Group, kind.Version, kind.Resource, count})
+	}
+	slices.SortFunc(body.SyncedKinds, func(a, b kindCount) int {
+		return cmp.Or(cmp.Compare(a.Group, b.Group), cmp.Compare(a.Version, b.Version), cmp.Compare(a.Resource, b.Resource))
+	})
+	newest, err := objects.NewestSync(ctx, body.ID)
+	if err != nil {
+		return err
+	}
+	if !newest.IsZero() {
+		newest = newest.UTC()
+		body.DataAsOf = &newest
+	}
+	return nil
+}
+
+func listClusters(registry hub.Registry, objects Objects) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		clusters, err := registry.List(r.Context())
 		if err != nil {
@@ -56,7 +90,13 @@ func listClusters(registry hub.Registry) http.HandlerFunc {
 		}
 		items := make([]clusterBody, 0, len(clusters))
 		for _, cluster := range clusters {
-			items = append(items, newClusterBody(cluster))
+			body := newClusterBody(cluster)
+			if err := body.addObjects(r.Context(), objects); err != nil {
+				logger.L().Error("cannot count the objects of a cluster", helpers.String("cluster", cluster.Name), helpers.Error(err))
+				writeError(w, http.StatusInternalServerError, "cannot list the clusters")
+				return
+			}
+			items = append(items, body)
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"items": items})
 	}
