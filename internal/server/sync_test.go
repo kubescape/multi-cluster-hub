@@ -48,7 +48,7 @@ func hubAdapter(t *testing.T, s testStores) (adapters.Adapter, *ingest.Ingester)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return syncadapter.New(ingester, s.registry), ingester
+	return syncadapter.New(ingester, s.registry, syncadapter.Options{}), ingester
 }
 
 // recordingAdapter is the hub's adapter. It also reports the context of every

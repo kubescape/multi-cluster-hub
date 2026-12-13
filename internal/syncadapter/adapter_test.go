@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -185,7 +186,7 @@ func newAdapter(t *testing.T, ingester hub.Ingester) (*syncadapter.Adapter, cont
 	s := newStores(t)
 	id, _ := s.register(t, "prod")
 	ctx := identityContext(t, id, "prod")
-	adapter := syncadapter.New(ingester, s.registry)
+	adapter := syncadapter.New(ingester, s.registry, syncadapter.Options{})
 	adapter.RegisterCallbacks(ctx, domain.Callbacks{})
 	return adapter, ctx, id, s
 }
@@ -366,7 +367,7 @@ func TestAdapterReportsItsConnection(t *testing.T) {
 func TestAdapterOfAnUnregisteredClusterDoesNotStart(t *testing.T) {
 	s := newStores(t)
 	ctx := identityContext(t, "unregistered", "prod")
-	adapter := syncadapter.New(newRecordingIngester(), s.registry)
+	adapter := syncadapter.New(newRecordingIngester(), s.registry, syncadapter.Options{})
 	adapter.RegisterCallbacks(ctx, domain.Callbacks{})
 	if err := adapter.Start(ctx); err == nil {
 		t.Error("Start() succeeded for a cluster that is not registered")
@@ -452,6 +453,53 @@ func TestAdapterReconcilesAfterConnect(t *testing.T) {
 	}
 }
 
+// While the connection lasts, the adapter repeats its pass: a reconciliation and a sweep.
+func TestAdapterRepeatsItsPass(t *testing.T) {
+	s := newStores(t)
+	cluster, _ := s.register(t, "prod")
+	ctx := identityContext(t, cluster, "prod")
+	ingester := realIngester(t)
+	one := holdObjects(t, ingester, cluster)
+
+	for _, interval := range []time.Duration{20 * time.Millisecond, 0} {
+		t.Run("interval "+interval.String(), func(t *testing.T) {
+			var sweeps atomic.Int32
+			adapter := syncadapter.New(ingester, s.registry, syncadapter.Options{
+				PassInterval: interval,
+				Sweep: func(_ context.Context, swept hub.ClusterID) error {
+					if swept != cluster {
+						t.Errorf("the sweep is for the cluster %q, want %q", swept, cluster)
+					}
+					sweeps.Add(1)
+					return errors.New("a failed sweep does not stop the passes")
+				},
+			})
+			sent := &reconciliations{}
+			adapter.RegisterCallbacks(ctx, domain.Callbacks{Batch: sent.record})
+			if err := adapter.Start(ctx); err != nil {
+				t.Fatal(err)
+			}
+			passes := func() (reconciled, swept int) { return len(sent.all()) / len(one), int(sweeps.Load()) }
+
+			if interval == 0 {
+				eventually(t, "the pass at connect is done", func() bool { r, s := passes(); return r == 1 && s == 1 })
+			} else {
+				eventually(t, "the pass was repeated", func() bool { r, s := passes(); return r >= 3 && s >= 3 })
+			}
+			if err := adapter.Stop(ctx); err != nil {
+				t.Fatal(err)
+			}
+			// A pass that had begun may still finish.
+			time.Sleep(50 * time.Millisecond)
+			reconciled, swept := passes()
+			time.Sleep(100 * time.Millisecond)
+			if r, s := passes(); r != reconciled || s != swept || (interval == 0 && (r != 1 || s != 1)) {
+				t.Errorf("passes went from %d reconciliations and %d sweeps to %d and %d after the stop", reconciled, swept, r, s)
+			}
+		})
+	}
+}
+
 func TestAdapterStartsWhenItCannotReconcile(t *testing.T) {
 	ingester := newRecordingIngester()
 	ingester.countsErr = errors.New("store failure")
@@ -472,7 +520,7 @@ func hubWith(t *testing.T, s stores, ingester hub.Ingester) string {
 		Settings:       s.settings,
 		Credentials:    s.credentials,
 		Registry:       s.registry,
-		NewSyncAdapter: func() adapters.Adapter { return syncadapter.New(ingester, s.registry) },
+		NewSyncAdapter: func() adapters.Adapter { return syncadapter.New(ingester, s.registry, syncadapter.Options{}) },
 	}))
 	t.Cleanup(hubServer.Close)
 	return hubServer.URL
@@ -721,7 +769,9 @@ func TestHubBehindAPathPrefix(t *testing.T) {
 		Settings:       s.settings,
 		Credentials:    s.credentials,
 		Registry:       s.registry,
-		NewSyncAdapter: func() adapters.Adapter { return syncadapter.New(newRecordingIngester(), s.registry) },
+		NewSyncAdapter: func() adapters.Adapter {
+			return syncadapter.New(newRecordingIngester(), s.registry, syncadapter.Options{})
+		},
 	})
 	gatewayRoutes := http.NewServeMux()
 	gatewayRoutes.Handle("/ks-multi-hub/", http.StripPrefix("/ks-multi-hub", hubHandler))

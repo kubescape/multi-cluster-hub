@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	jsonpatch "github.com/evanphx/json-patch"
@@ -193,4 +194,45 @@ func (g *Ingester) Purge(ctx context.Context, cluster hub.ClusterID) error {
 		return err
 	}
 	return g.blobs.Purge(ctx, cluster)
+}
+
+// Sweep removes the blobs of a cluster that no index entry names: leftovers of
+// a crash or of two writes at the same moment. It spares the blobs stored less
+// than grace ago, which may belong to a write that is not finished.
+func (g *Ingester) Sweep(ctx context.Context, cluster hub.ClusterID, grace time.Duration) (removed int, err error) {
+	blobs, err := g.blobs.List(ctx, cluster)
+	if err != nil {
+		return 0, err
+	}
+	cutoff := time.Now().Add(-grace)
+	blobs = slices.DeleteFunc(blobs, func(blob hub.Blob) bool { return blob.StoredAt.After(cutoff) })
+	if len(blobs) == 0 {
+		return 0, nil
+	}
+
+	// An entry written from now on names a blob that is younger than the cutoff.
+	named := map[string]bool{}
+	counts, err := g.index.Counts(ctx, cluster)
+	if err != nil {
+		return 0, err
+	}
+	for kind := range counts {
+		metas, err := g.index.List(ctx, cluster, kind)
+		if err != nil {
+			return 0, err
+		}
+		for _, meta := range metas {
+			named[meta.BlobID] = true
+		}
+	}
+	for _, blob := range blobs {
+		if named[blob.ID] {
+			continue
+		}
+		if err := g.blobs.Delete(ctx, blob.Key, blob.ID); err != nil {
+			return removed, err
+		}
+		removed++
+	}
+	return removed, nil
 }

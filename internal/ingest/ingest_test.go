@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/kubescape/multi-cluster-hub/internal/hub"
 	"github.com/kubescape/multi-cluster-hub/internal/hub/hubtest"
@@ -315,6 +316,49 @@ func TestWritesLeaveNoUnusedBlob(t *testing.T) {
 	}
 	if got := blobIDs(t, blobs, web.Cluster); len(got) != 0 {
 		t.Errorf("blobs after the delete = %v, want none", got)
+	}
+}
+
+// The sweep removes the blobs that no index entry names, once they are old enough.
+func TestSweep(t *testing.T) {
+	blobs, index := realStores(t)
+	ingester, ctx := newIngester(t, blobs, index), t.Context()
+	gone := hub.ObjectKey{Cluster: "a", Kind: pods, Namespace: "default", Name: "gone"}
+	elsewhere := hub.ObjectKey{Cluster: "b", Kind: pods, Namespace: "default", Name: "web"}
+	if err := ingester.Put(ctx, web, []byte(`{"data":{"k":"v"}}`)); err != nil {
+		t.Fatal(err)
+	}
+	named, err := ingester.Stat(ctx, web)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Leftovers: an older version of a stored object, a blob of an object that
+	// is gone, and a blob of another cluster.
+	for _, key := range []hub.ObjectKey{web, gone, elsewhere} {
+		if _, err := blobs.Put(ctx, key, []byte(`{}`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if removed, err := ingester.Sweep(ctx, "a", time.Hour); err != nil || removed != 0 {
+		t.Errorf("Sweep() of young blobs = %d, %v, want 0", removed, err)
+	}
+	if got := blobIDs(t, blobs, "a"); len(got) != 3 {
+		t.Fatalf("blobs of a after sweeping young blobs = %v, want all three", got)
+	}
+
+	// The store keeps whole seconds, so a blob of this second counts as old with no grace at all.
+	if removed, err := ingester.Sweep(ctx, "a", 0); err != nil || removed != 2 {
+		t.Errorf("Sweep() = %d, %v, want 2", removed, err)
+	}
+	if got := blobIDs(t, blobs, "a"); !slices.Equal(got, []string{named.BlobID}) {
+		t.Errorf("blobs of a after the sweep = %v, want only %s, which the index names", got, named.BlobID)
+	}
+	if _, err := ingester.Get(ctx, web); err != nil {
+		t.Errorf("Get() after the sweep: %v", err)
+	}
+	if got := blobIDs(t, blobs, "b"); len(got) != 1 {
+		t.Errorf("blobs of b after sweeping a = %v, want its one blob", got)
 	}
 }
 

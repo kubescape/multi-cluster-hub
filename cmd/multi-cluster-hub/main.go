@@ -8,10 +8,12 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/kubescape/go-logger"
 	"github.com/kubescape/go-logger/helpers"
 	"github.com/kubescape/multi-cluster-hub/internal/config"
+	"github.com/kubescape/multi-cluster-hub/internal/hub"
 	"github.com/kubescape/multi-cluster-hub/internal/ingest"
 	"github.com/kubescape/multi-cluster-hub/internal/s3store"
 	"github.com/kubescape/multi-cluster-hub/internal/server"
@@ -20,6 +22,10 @@ import (
 	storageutils "github.com/kubescape/storage/pkg/utils"
 	"github.com/kubescape/synchronizer/adapters"
 )
+
+// blobGrace is how old a blob must be before the sweep may remove it. A write
+// takes seconds from its blob to its index entry, so nothing in flight is that old.
+const blobGrace = time.Hour
 
 // initLogger applies the log settings of the config file.
 // The KS_LOGGER_* variables stay as local overrides.
@@ -103,11 +109,21 @@ func main() {
 		logger.L().Warning("debug mode: every sync message is written to a file", helpers.String("path", cfg.SyncDebugLogPath))
 	}
 	logger.L().Info("hub started", helpers.String("address", listener.Addr().String()))
+	adapterOptions := syncadapter.Options{
+		PassInterval: time.Duration(cfg.ReconcileInterval),
+		Sweep: func(ctx context.Context, cluster hub.ClusterID) error {
+			removed, err := ingester.Sweep(ctx, cluster, blobGrace)
+			if removed > 0 {
+				logger.L().Info("removed unused blobs", helpers.String("cluster", string(cluster)), helpers.Int("count", removed))
+			}
+			return err
+		},
+	}
 	handler := server.NewHandler(server.Options{
 		Settings:       sqlstore.NewSettings(db, cfg.ExternalAddress),
 		Credentials:    sqlstore.NewCredentialStore(db),
 		Registry:       registry,
-		NewSyncAdapter: func() adapters.Adapter { return syncadapter.New(ingester, registry) },
+		NewSyncAdapter: func() adapters.Adapter { return syncadapter.New(ingester, registry, adapterOptions) },
 		SyncMessageLog: syncMessageLog,
 	})
 	if err := server.Run(ctx, listener, handler); err != nil {

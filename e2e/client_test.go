@@ -43,11 +43,20 @@ import (
 type localHub struct {
 	url         string
 	ingester    *ingest.Ingester
+	blobs       *s3store.Store
 	registry    *sqlstore.Registry
 	credentials *sqlstore.CredentialStore
 }
 
+// startLocalHub runs a hub that passes over a connected cluster at connect only.
 func startLocalHub(t *testing.T) *localHub {
+	t.Helper()
+	return startLocalHubWithPasses(t, 0, 0)
+}
+
+// startLocalHubWithPasses runs a hub that repeats its pass at every interval and
+// sweeps the blobs that are older than grace.
+func startLocalHubWithPasses(t *testing.T, interval, grace time.Duration) *localHub {
 	t.Helper()
 	db, err := sqlstore.OpenSQLite(filepath.Join(t.TempDir(), "hub.db"))
 	if err != nil {
@@ -77,12 +86,19 @@ func startLocalHub(t *testing.T) *localHub {
 	if err != nil {
 		t.Fatal(err)
 	}
-	local := &localHub{ingester: ingester, registry: registry, credentials: sqlstore.NewCredentialStore(db)}
+	local := &localHub{ingester: ingester, blobs: blobs, registry: registry, credentials: sqlstore.NewCredentialStore(db)}
+	options := syncadapter.Options{PassInterval: interval}
+	if interval > 0 {
+		options.Sweep = func(ctx context.Context, cluster hub.ClusterID) error {
+			_, err := ingester.Sweep(ctx, cluster, grace)
+			return err
+		}
+	}
 	hubServer := httptest.NewServer(server.NewHandler(server.Options{
 		Settings:       sqlstore.NewSettings(db, ""),
 		Credentials:    local.credentials,
 		Registry:       registry,
-		NewSyncAdapter: func() adapters.Adapter { return syncadapter.New(ingester, registry) },
+		NewSyncAdapter: func() adapters.Adapter { return syncadapter.New(ingester, registry, options) },
 	}))
 	t.Cleanup(hubServer.Close)
 	local.url = hubServer.URL
@@ -311,6 +327,42 @@ func TestReconciliationCatchesTheHubUp(t *testing.T) {
 	cluster.holds(t, "outdated", map[string]string{"key": "1"})
 	cluster.holds(t, "ghost", nil)
 	cluster.holds(t, "kept", map[string]string{"key": "1"})
+}
+
+// While a cluster stays connected, the hub repeats its pass on a timer: it
+// reconciles again, and it removes a blob that no index entry names.
+func TestPassesRepeatWhileConnected(t *testing.T) {
+	namespace := newNamespace(t, "hub-e2e-passes")
+	createConfigMap(t, namespace, "lost")
+	// The hub can only reconcile a kind of which it holds an object.
+	createConfigMap(t, namespace, "kept")
+	local := startLocalHubWithPasses(t, 3*time.Second, 2*time.Second)
+	cluster := local.addCluster(t, "e2e", namespace)
+	cluster.startClient(t)
+	cluster.holds(t, "lost", map[string]string{"key": "1"})
+	cluster.holds(t, "kept", map[string]string{"key": "1"})
+
+	// The hub loses an object and holds a blob that nothing names.
+	if err := local.ingester.Delete(t.Context(), cluster.key("lost")); err != nil {
+		t.Fatal(err)
+	}
+	unnamed, err := local.blobs.Put(t.Context(), cluster.key("lost"), []byte(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cluster.holds(t, "lost", map[string]string{"key": "1"})
+	deadline := time.Now().Add(messageTimeout)
+	for {
+		_, err := local.blobs.Get(t.Context(), cluster.key("lost"), unnamed)
+		if errors.Is(err, hub.ErrNotFound) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the unnamed blob is still there: %v", err)
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
 }
 
 // Two member clusters with the same objects: the hub keeps a copy for each.

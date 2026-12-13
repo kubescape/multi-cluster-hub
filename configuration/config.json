@@ -6,6 +6,7 @@
     "endpoint": "http://127.0.0.1:8333",
     "bucket": "kubescape-hub"
   },
+  "reconcileInterval": "1h",
   "logLevel": "info",
   "loggerName": "zap"
 }

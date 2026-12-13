@@ -5,13 +5,16 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLoad(t *testing.T) {
 	defaults := Config{
 		ListenAddress: ":8080", DatabasePath: "/data/hub.db", LogLevel: "info", LoggerName: "zap",
-		ObjectStore: ObjectStore{Region: "us-east-1", Bucket: "hub"},
+		ObjectStore: ObjectStore{Region: "us-east-1", Bucket: "hub"}, ReconcileInterval: Duration(time.Hour),
 	}
+	withoutTimer := defaults
+	withoutTimer.ReconcileInterval = 0
 	const bucket = `"objectStore": {"bucket": "hub"}`
 	tests := []struct {
 		name    string
@@ -23,12 +26,16 @@ func TestLoad(t *testing.T) {
 		{
 			name: "overrides",
 			content: `{"listenAddress": "127.0.0.1:9000", "externalAddress": "hub.example.com", "databasePath": "hub.db", "logLevel": "debug", "loggerName": "pretty", "syncDebugLogPath": "sync.log",
-				"objectStore": {"endpoint": "http://127.0.0.1:8333", "region": "eu-west-1", "bucket": "objects"}}`,
+				"objectStore": {"endpoint": "http://127.0.0.1:8333", "region": "eu-west-1", "bucket": "objects"}, "reconcileInterval": "90m"}`,
 			want: Config{
 				ListenAddress: "127.0.0.1:9000", ExternalAddress: "hub.example.com", DatabasePath: "hub.db", LogLevel: "debug", LoggerName: "pretty", SyncDebugLogPath: "sync.log",
-				ObjectStore: ObjectStore{Endpoint: "http://127.0.0.1:8333", Region: "eu-west-1", Bucket: "objects"},
+				ObjectStore: ObjectStore{Endpoint: "http://127.0.0.1:8333", Region: "eu-west-1", Bucket: "objects"}, ReconcileInterval: Duration(90 * time.Minute),
 			},
 		},
+		{name: "no reconciliation timer", content: `{"reconcileInterval": "0", ` + bucket + `}`, want: withoutTimer},
+		{name: "negative interval", content: `{"reconcileInterval": "-1h", ` + bucket + `}`, wantErr: true},
+		{name: "interval without a unit", content: `{"reconcileInterval": "60", ` + bucket + `}`, wantErr: true},
+		{name: "interval as a number", content: `{"reconcileInterval": 60, ` + bucket + `}`, wantErr: true},
 		{name: "missing port", content: `{"listenAddress": "localhost", ` + bucket + `}`, wantErr: true},
 		{name: "empty database path", content: `{"databasePath": "", ` + bucket + `}`, wantErr: true},
 		{name: "external address with a query", content: `{"externalAddress": "https://hub.example.com?x=1", ` + bucket + `}`, wantErr: true},

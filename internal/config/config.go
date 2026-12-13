@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/kubescape/go-logger"
 	"github.com/kubescape/go-logger/helpers"
@@ -24,7 +25,24 @@ const (
 	defaultLogLevel      = "info"
 	defaultLoggerName    = "zap"
 	defaultRegion        = "us-east-1"
+	defaultReconcile     = Duration(time.Hour)
 )
+
+// Duration is a time span that the config file writes as a string, such as "1h" or "90s".
+type Duration time.Duration
+
+func (d *Duration) UnmarshalJSON(data []byte) error {
+	var text string
+	if err := json.Unmarshal(data, &text); err != nil {
+		return errors.New(`a duration is a string such as "1h"`)
+	}
+	parsed, err := time.ParseDuration(text)
+	if err != nil {
+		return err
+	}
+	*d = Duration(parsed)
+	return nil
+}
 
 type Config struct {
 	ListenAddress string `json:"listenAddress"`
@@ -33,8 +51,11 @@ type Config struct {
 	// DatabasePath is the SQLite file. Its directory must exist.
 	DatabasePath string      `json:"databasePath"`
 	ObjectStore  ObjectStore `json:"objectStore"`
-	LogLevel     string      `json:"logLevel"`
-	LoggerName   string      `json:"loggerName"`
+	// ReconcileInterval is the time between two reconciliations with a connected
+	// cluster. Zero leaves only the one at connect.
+	ReconcileInterval Duration `json:"reconcileInterval"`
+	LogLevel          string   `json:"logLevel"`
+	LoggerName        string   `json:"loggerName"`
 	// SyncDebugLogPath turns the debug mode on: the hub appends every sync message
 	// it receives and sends to this file. Empty means off.
 	SyncDebugLogPath string `json:"syncDebugLogPath"`
@@ -77,11 +98,12 @@ func decode(path string, target any) error {
 
 func Load(path string) (Config, error) {
 	cfg := Config{
-		ListenAddress: defaultListenAddress,
-		DatabasePath:  defaultDatabasePath,
-		ObjectStore:   ObjectStore{Region: defaultRegion},
-		LogLevel:      defaultLogLevel,
-		LoggerName:    defaultLoggerName,
+		ListenAddress:     defaultListenAddress,
+		DatabasePath:      defaultDatabasePath,
+		ObjectStore:       ObjectStore{Region: defaultRegion},
+		ReconcileInterval: defaultReconcile,
+		LogLevel:          defaultLogLevel,
+		LoggerName:        defaultLoggerName,
 	}
 	if err := decode(path, &cfg); err != nil {
 		return Config{}, err
@@ -107,6 +129,9 @@ func Load(path string) (Config, error) {
 	}
 	if cfg.ObjectStore.Bucket == "" {
 		return Config{}, errors.New("objectStore.bucket is empty")
+	}
+	if cfg.ReconcileInterval < 0 {
+		return Config{}, errors.New("reconcileInterval is negative")
 	}
 	if helpers.ToLevel(cfg.LogLevel) == helpers.UnknownLevel {
 		return Config{}, fmt.Errorf("logLevel: unknown level %q", cfg.LogLevel)

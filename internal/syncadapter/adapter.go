@@ -25,23 +25,34 @@ const touchInterval = 10 * time.Second
 // object. Without a base it may send a patch against a copy the hub does not have, or nothing.
 var emptyObject = []byte(`{}`)
 
+// Options tune an adapter.
+type Options struct {
+	// PassInterval is the time between two passes over a connected cluster: a
+	// reconciliation and a sweep. Zero leaves only the pass at connect.
+	PassInterval time.Duration
+	// Sweep removes the leftovers of a cluster in the object store. Nil skips it.
+	Sweep func(ctx context.Context, cluster hub.ClusterID) error
+}
+
 // Adapter turns the messages of one sync connection into Ingester calls and
 // reports the connection to the Registry.
 // The hub is read-only: it asks a member cluster for objects and for
 // reconciliation, and never sends an object.
 type Adapter struct {
-	ingester  hub.Ingester
-	registry  hub.Registry
-	client    domain.ClientIdentifier
-	callbacks domain.Callbacks
-	lastTouch time.Time
+	ingester   hub.Ingester
+	registry   hub.Registry
+	opts       Options
+	client     domain.ClientIdentifier
+	callbacks  domain.Callbacks
+	lastTouch  time.Time
+	stopPasses context.CancelFunc
 }
 
 var _ adapters.Adapter = (*Adapter)(nil)
 
 // New returns the adapter for one connection.
-func New(ingester hub.Ingester, registry hub.Registry) *Adapter {
-	return &Adapter{ingester: ingester, registry: registry}
+func New(ingester hub.Ingester, registry hub.Registry, opts Options) *Adapter {
+	return &Adapter{ingester: ingester, registry: registry, opts: opts}
 }
 
 // RegisterCallbacks is called once, before Start, with the connection's context.
@@ -70,7 +81,38 @@ func (a *Adapter) Start(ctx context.Context) error {
 		return err
 	}
 	a.reconcile(ctx)
+	passes, stop := context.WithCancel(ctx)
+	a.stopPasses = stop
+	go a.keepPassing(passes)
 	return nil
+}
+
+// keepPassing sweeps once, then reconciles and sweeps at every interval, until the connection ends.
+func (a *Adapter) keepPassing(ctx context.Context) {
+	a.sweep(ctx)
+	if a.opts.PassInterval <= 0 {
+		return
+	}
+	ticker := time.NewTicker(a.opts.PassInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			a.reconcile(ctx)
+			a.sweep(ctx)
+		}
+	}
+}
+
+func (a *Adapter) sweep(ctx context.Context) {
+	if a.opts.Sweep == nil {
+		return
+	}
+	if err := a.opts.Sweep(ctx, a.cluster()); err != nil && ctx.Err() == nil {
+		logger.L().Warning("cannot sweep the object store of a cluster", helpers.String("account", a.client.Account), helpers.Error(err))
+	}
 }
 
 // reconcile sends the cluster, kind by kind, the objects the hub holds. The cluster answers with
@@ -112,6 +154,9 @@ func (a *Adapter) reconcileKind(ctx context.Context, kind hub.Kind) error {
 }
 
 func (a *Adapter) Stop(ctx context.Context) error {
+	if a.stopPasses != nil {
+		a.stopPasses()
+	}
 	return a.registry.Disconnect(ctx, a.cluster(), a.client.ConnectionId)
 }
 
