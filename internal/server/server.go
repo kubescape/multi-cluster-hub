@@ -54,6 +54,7 @@ func NewHandler(opts Options) http.Handler {
 	mux.Handle("GET /api/v1/raw/{cluster}/{group}/{version}/{resource}/{name}", getObject(opts.Registry, opts.Objects))
 	mux.Handle("GET /api/v1/vulnerabilities", listVulnerabilityTotals(opts.Vulnerabilities))
 	mux.Handle("GET /api/v1/vulnerabilities/workloads", listWorkloadVulnerabilities(opts.Vulnerabilities))
+	mux.Handle("GET /api/v1/workloads/{name}", getWorkload(opts.Vulnerabilities))
 	mux.Handle("GET /", http.FileServerFS(ui.Files))
 	return mux
 }

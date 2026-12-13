@@ -158,4 +158,25 @@ func TestVulnerabilityResultsReachTheHub(t *testing.T) {
 		totals.Items[0].High["all"] < all["high"]["all"] || totals.Items[0].Medium["all"] < all["medium"]["all"] {
 		t.Errorf("GET /api/v1/vulnerabilities returns %+v, want the cluster with at least the counts %v", totals.Items, all)
 	}
+
+	var instances struct {
+		Items []struct {
+			Cluster, Namespace, Kind, Workload string
+			Containers                         []struct {
+				Container, Image string
+				High, Medium     counts
+			}
+		}
+	}
+	if err := getJSON(running.url+"/api/v1/workloads/scanned", &instances); err != nil {
+		t.Fatal(err)
+	}
+	if len(instances.Items) != 1 || len(instances.Items[0].Containers) != 1 {
+		t.Fatalf("GET /api/v1/workloads/scanned returns %+v, want the workload with its one container", instances.Items)
+	}
+	i := instances.Items[0]
+	if c := i.Containers[0]; i.Cluster != clusterName || i.Namespace != scannedNamespace || i.Kind != "deployment" || i.Workload != "scanned" ||
+		c.Container != "alpine" || c.Image != scannedImage || c.High["all"] != all["high"]["all"] || c.Medium["all"] != all["medium"]["all"] {
+		t.Errorf("GET /api/v1/workloads/scanned returns %+v, want the scanned workload with the counts %v", i, all)
+	}
 }

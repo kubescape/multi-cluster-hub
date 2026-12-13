@@ -43,6 +43,9 @@ func TestVulnerabilityEndpoints(t *testing.T) {
 	workload := `{"items":[{"cluster":"prod","container":"second",` + sampleCounts +
 		`,"image":"docker.io/library/busybox:1.36","kind":"deployment",` + restOfCounts +
 		`,"namespace":"hub-e2e-vuln",` + noCounts + `,"workload":"scanned"}]}`
+	instance := `{"items":[{"cluster":"prod","complianceScore":null,"containers":[{"container":"second",` + sampleCounts +
+		`,"image":"docker.io/library/busybox:1.36",` + restOfCounts + `,` + noCounts +
+		`}],"kind":"deployment","namespace":"hub-e2e-vuln","workload":"scanned"}]}`
 	const none = `{"items":[]}`
 	tests := []struct {
 		path string
@@ -57,6 +60,10 @@ func TestVulnerabilityEndpoints(t *testing.T) {
 		{"/api/v1/vulnerabilities/workloads?cluster=dev", none},
 		{"/api/v1/vulnerabilities/workloads?namespace=default", none},
 		{"/api/v1/vulnerabilities/workloads?severity=high", none},
+		{"/api/v1/workloads/scanned", instance},
+		{"/api/v1/workloads/scanned?cluster=prod&namespace=hub-e2e-vuln", instance},
+		{"/api/v1/workloads/scanned?cluster=dev", none},
+		{"/api/v1/workloads/scanned?namespace=default", none},
 	}
 	for _, tt := range tests {
 		t.Run(tt.path, func(t *testing.T) {
@@ -73,5 +80,9 @@ func TestVulnerabilityEndpoints(t *testing.T) {
 	rec := call(handler, http.MethodGet, "/api/v1/vulnerabilities/workloads?severity=severe", "")
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "critical, high, medium, low, negligible, unknown") {
 		t.Errorf("unknown severity: GET = %d %s, want 400 that names the severities", rec.Code, rec.Body)
+	}
+	rec = call(handler, http.MethodGet, "/api/v1/workloads/second", "")
+	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "no such workload") {
+		t.Errorf("unknown workload: GET = %d %s, want 404", rec.Code, rec.Body)
 	}
 }

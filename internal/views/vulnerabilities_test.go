@@ -52,12 +52,17 @@ func newFleet(t *testing.T, clusters ...string) *fleet {
 // hub's extractor derives from it. counts are critical, high and relevant high.
 func (f *fleet) summary(cluster, namespace, workload, container string, critical, high, relevantHigh int) {
 	f.t.Helper()
-	object := fmt.Sprintf(`{"metadata":{"labels":{"kubescape.io/workload-namespace":%q,"kubescape.io/workload-kind":"deployment",
+	f.summaryOf("deployment", cluster, namespace, workload, container, critical, high, relevantHigh)
+}
+
+func (f *fleet) summaryOf(kind, cluster, namespace, workload, container string, critical, high, relevantHigh int) {
+	f.t.Helper()
+	object := fmt.Sprintf(`{"metadata":{"labels":{"kubescape.io/workload-namespace":%q,"kubescape.io/workload-kind":%q,
 		"kubescape.io/workload-name":%q,"kubescape.io/workload-container-name":%q},"annotations":{"kubescape.io/image-tag":%q}},
 		"spec":{"severities":{"critical":{"all":%d},"high":{"all":%d,"relevant":%d},"medium":{"all":1},"low":{"all":0},"negligible":{"all":0},"unknown":{"all":0}}}}`,
-		namespace, workload, container, container+":1", critical, high, relevantHigh)
+		namespace, kind, workload, container, container+":1", critical, high, relevantHigh)
 	extractor := extract.VulnerabilitySummary{}
-	key := hub.ObjectKey{Cluster: f.ids[cluster], Kind: extractor.Kind(), Namespace: namespace, Name: "deployment-" + workload + "-" + container}
+	key := hub.ObjectKey{Cluster: f.ids[cluster], Kind: extractor.Kind(), Namespace: namespace, Name: kind + "-" + workload + "-" + container}
 	rows, err := extractor.Extract(key, []byte(object))
 	if err != nil {
 		f.t.Fatal(err)
@@ -151,5 +156,55 @@ func TestWorkloads(t *testing.T) {
 
 	if _, err := vulnerabilities.Workloads(t.Context(), views.WorkloadFilter{Severity: "severe"}); !errors.Is(err, views.ErrUnknownSeverity) {
 		t.Errorf("Workloads() with an unknown severity: error = %v, want ErrUnknownSeverity", err)
+	}
+}
+
+func TestWorkload(t *testing.T) {
+	f := twoClusters(t)
+	f.summaryOf("statefulset", "prod", "web", "shop", "nginx", 0, 0, 0)
+	vulnerabilities := f.vulnerabilities()
+	tests := []struct {
+		title                    string
+		name, cluster, namespace string
+		want                     []string
+	}{
+		{"everywhere, ordered", "shop", "", "", []string{"dev/web/deployment: nginx", "prod/web/deployment: cache nginx", "prod/web/statefulset: nginx"}},
+		{"one cluster", "shop", "dev", "", []string{"dev/web/deployment: nginx"}},
+		{"one namespace", "db", "", "data", []string{"prod/data/deployment: postgres"}},
+		{"a namespace without it", "shop", "", "data", nil},
+		{"a cluster without it", "db", "dev", "", nil},
+		{"unknown cluster", "shop", "unknown", "", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.title, func(t *testing.T) {
+			instances, err := vulnerabilities.Workload(t.Context(), tt.name, tt.cluster, tt.namespace)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, instance := range instances {
+				line := instance.Cluster + "/" + instance.Namespace + "/" + instance.Kind + ":"
+				for _, container := range instance.Containers {
+					line += " " + container.Container
+				}
+				got = append(got, line)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("Workload() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+
+	instances, err := vulnerabilities.Workload(t.Context(), "shop", "dev", "web")
+	want := []views.WorkloadInstance{{
+		Cluster: "dev", Namespace: "web", Kind: "deployment", Workload: "shop",
+		Containers: []views.Container{{Container: "nginx", Image: "nginx:1", Counts: counts(1, 0, 0, 1)}},
+	}}
+	if err != nil || !reflect.DeepEqual(instances, want) {
+		t.Errorf("Workload() = %+v, %v, want %+v", instances, err, want)
+	}
+
+	if _, err := vulnerabilities.Workload(t.Context(), "nginx", "", ""); !errors.Is(err, hub.ErrNotFound) {
+		t.Errorf("Workload() with a name no workload has: error = %v, want ErrNotFound", err)
 	}
 }

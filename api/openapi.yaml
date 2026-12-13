@@ -190,7 +190,7 @@ paths:
         - $ref: "#/components/parameters/NamespaceQuery"
       responses:
         "200":
-          description: One entry per cluster and namespace that runs the workload. Empty when the filters match none.
+          description: One entry per cluster, namespace, and kind that has a scanned workload of this name, in that order. Empty when the filters match none.
           content:
             application/json:
               schema:
@@ -625,10 +625,12 @@ components:
           type: string
         kind:
           type: string
+          description: Workload kind as the cluster reports it, in lower case, for example `deployment`.
         workload:
           type: string
         containers:
           type: array
+          description: Ordered by container name.
           items:
             allOf:
               - type: object

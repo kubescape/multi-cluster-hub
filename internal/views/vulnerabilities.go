@@ -44,6 +44,22 @@ type WorkloadVulnerabilities struct {
 	Counts    SeverityCounts
 }
 
+// Container is one container of a workload instance.
+type Container struct {
+	Container string
+	Image     string
+	Counts    SeverityCounts
+}
+
+// WorkloadInstance is a workload in one cluster and namespace.
+type WorkloadInstance struct {
+	Cluster    string
+	Namespace  string
+	Kind       string // as the cluster reports it, in lower case
+	Workload   string
+	Containers []Container
+}
+
 // WorkloadFilter keeps what matches each field that is set.
 type WorkloadFilter struct {
 	Cluster   string
@@ -64,6 +80,7 @@ func NewVulnerabilities(index hub.Index, registry hub.Registry) *Vulnerabilities
 
 // workloads returns the rows of the clusters, of one cluster when a name is given,
 // in the order of the cluster names.
+// Tech debt (T7.2): every read loads all rows of its clusters; filter and sum in SQL.
 func (v *Vulnerabilities) workloads(ctx context.Context, cluster string) ([]WorkloadVulnerabilities, error) {
 	clusters, err := v.registry.List(ctx)
 	if err != nil {
@@ -138,4 +155,35 @@ func (v *Vulnerabilities) Workloads(ctx context.Context, filter WorkloadFilter) 
 			cmp.Compare(a.Workload, b.Workload), cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Container, b.Container))
 	})
 	return workloads, nil
+}
+
+// Workload returns the workload with this name wherever it runs: one instance per
+// cluster, namespace and kind, in that order, kept when it matches the filters that
+// are set. It returns hub.ErrNotFound when no cluster has a workload with this name.
+func (v *Vulnerabilities) Workload(ctx context.Context, name, cluster, namespace string) ([]WorkloadInstance, error) {
+	containers, err := v.Workloads(ctx, WorkloadFilter{})
+	if err != nil {
+		return nil, err
+	}
+	known := false
+	var instances []WorkloadInstance
+	for _, c := range containers {
+		if c.Workload != name {
+			continue
+		}
+		known = true
+		if (cluster != "" && c.Cluster != cluster) || (namespace != "" && c.Namespace != namespace) {
+			continue
+		}
+		last := len(instances) - 1
+		if last < 0 || instances[last].Cluster != c.Cluster || instances[last].Namespace != c.Namespace || instances[last].Kind != c.Kind {
+			instances = append(instances, WorkloadInstance{Cluster: c.Cluster, Namespace: c.Namespace, Kind: c.Kind, Workload: name})
+			last++
+		}
+		instances[last].Containers = append(instances[last].Containers, Container{Container: c.Container, Image: c.Image, Counts: c.Counts})
+	}
+	if !known {
+		return nil, hub.ErrNotFound
+	}
+	return instances, nil
 }

@@ -7,6 +7,7 @@ import (
 
 	"github.com/kubescape/go-logger"
 	"github.com/kubescape/go-logger/helpers"
+	"github.com/kubescape/multi-cluster-hub/internal/hub"
 	"github.com/kubescape/multi-cluster-hub/internal/views"
 )
 
@@ -55,6 +56,37 @@ func listWorkloadVulnerabilities(vulnerabilities *views.Vulnerabilities) http.Ha
 				"cluster": workload.Cluster, "namespace": workload.Namespace, "kind": workload.Kind,
 				"workload": workload.Workload, "container": workload.Container, "image": workload.Image,
 			}, workload.Counts))
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	}
+}
+
+func getWorkload(vulnerabilities *views.Vulnerabilities) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		query := r.URL.Query()
+		instances, err := vulnerabilities.Workload(r.Context(), r.PathValue("name"), query.Get("cluster"), query.Get("namespace"))
+		if errors.Is(err, hub.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "no such workload")
+			return
+		}
+		if err != nil {
+			logger.L().Error("cannot read the workload", helpers.Error(err))
+			writeError(w, http.StatusInternalServerError, "cannot read the workload")
+			return
+		}
+		items := make([]map[string]any, 0, len(instances))
+		for _, instance := range instances {
+			containers := make([]map[string]any, 0, len(instance.Containers))
+			for _, container := range instance.Containers {
+				containers = append(containers, withSeverities(map[string]any{
+					"container": container.Container, "image": container.Image,
+				}, container.Counts))
+			}
+			items = append(items, map[string]any{
+				"cluster": instance.Cluster, "namespace": instance.Namespace, "kind": instance.Kind,
+				"workload": instance.Workload, "containers": containers,
+				"complianceScore": nil, // no configuration scans before slice 4
+			})
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"items": items})
 	}
