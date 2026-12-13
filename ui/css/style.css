@@ -200,11 +200,14 @@ tr.clickable:hover { background: #f4f2fc; }
   font-size: 12px;
   font-weight: 600;
   color: #fff;
+  white-space: nowrap;
 }
 .sev-critical { background: var(--critical); }
 .sev-high { background: var(--high); }
 .sev-medium { background: var(--medium); }
 .sev-low { background: var(--low); }
+.sev-negligible { background: #5b8bb0; }
+.sev-unknown { background: #8d89a6; }
 .sev-zero { background: #e9e8f1; color: var(--muted); font-weight: 500; }
 
 /* ---------- buttons ---------- */

@@ -61,6 +61,21 @@ func listWorkloadVulnerabilities(vulnerabilities *views.Vulnerabilities) http.Ha
 	}
 }
 
+func listNamespaces(vulnerabilities *views.Vulnerabilities) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		namespaces, err := vulnerabilities.Namespaces(r.Context(), r.URL.Query().Get("cluster"))
+		if err != nil {
+			logger.L().Error("cannot read the namespaces", helpers.Error(err))
+			writeError(w, http.StatusInternalServerError, "cannot read the namespaces")
+			return
+		}
+		if namespaces == nil {
+			namespaces = []string{}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"items": namespaces})
+	}
+}
+
 func getWorkload(vulnerabilities *views.Vulnerabilities) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		query := r.URL.Query()

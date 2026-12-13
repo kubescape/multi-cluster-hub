@@ -88,10 +88,12 @@
   <section id="page-vulnerabilities" class="page hidden">
     <header class="page-header">
       <div>
-        <h1>Vulnerabilities <span class="badge badge-sample" title="Invented data. This page does not use the hub API yet.">sample data</span></h1>
+        <h1>Vulnerabilities</h1>
         <p class="data-asof" id="vuln-asof"></p>
       </div>
     </header>
+    <p class="hint">One row per container. Each count is <em>all / relevant</em>: all the
+      vulnerabilities of the severity, and those in code that was loaded at runtime.</p>
 
     <div class="cards-row" id="vuln-cluster-cards"></div>
 
@@ -109,6 +111,8 @@
           <option value="high">Has High</option>
           <option value="medium">Has Medium</option>
           <option value="low">Has Low</option>
+          <option value="negligible">Has Negligible</option>
+          <option value="unknown">Has Unknown</option>
         </select>
       </label>
     </div>

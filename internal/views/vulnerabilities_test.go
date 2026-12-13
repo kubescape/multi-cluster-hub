@@ -159,6 +159,25 @@ func TestWorkloads(t *testing.T) {
 	}
 }
 
+func TestNamespaces(t *testing.T) {
+	vulnerabilities := twoClusters(t).vulnerabilities()
+	tests := []struct {
+		cluster string
+		want    []string
+	}{
+		{"", []string{"data", "web"}},
+		{"dev", []string{"web"}},
+		{"empty", nil},
+		{"unknown", nil},
+	}
+	for _, tt := range tests {
+		got, err := vulnerabilities.Namespaces(t.Context(), tt.cluster)
+		if err != nil || !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("Namespaces(%q) = %v, %v, want %v", tt.cluster, got, err, tt.want)
+		}
+	}
+}
+
 func TestWorkload(t *testing.T) {
 	f := twoClusters(t)
 	f.summaryOf("statefulset", "prod", "web", "shop", "nginx", 0, 0, 0)

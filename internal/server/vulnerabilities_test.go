@@ -64,6 +64,9 @@ func TestVulnerabilityEndpoints(t *testing.T) {
 		{"/api/v1/workloads/scanned?cluster=prod&namespace=hub-e2e-vuln", instance},
 		{"/api/v1/workloads/scanned?cluster=dev", none},
 		{"/api/v1/workloads/scanned?namespace=default", none},
+		{"/api/v1/namespaces", `{"items":["hub-e2e-vuln"]}`},
+		{"/api/v1/namespaces?cluster=prod", `{"items":["hub-e2e-vuln"]}`},
+		{"/api/v1/namespaces?cluster=dev", none},
 	}
 	for _, tt := range tests {
 		t.Run(tt.path, func(t *testing.T) {

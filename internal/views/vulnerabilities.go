@@ -157,6 +157,21 @@ func (v *Vulnerabilities) Workloads(ctx context.Context, filter WorkloadFilter) 
 	return workloads, nil
 }
 
+// Namespaces returns the sorted names of the namespaces that have scanned workloads,
+// in every cluster or in the cluster with this name.
+func (v *Vulnerabilities) Namespaces(ctx context.Context, cluster string) ([]string, error) {
+	workloads, err := v.workloads(ctx, cluster)
+	if err != nil {
+		return nil, err
+	}
+	var namespaces []string
+	for _, workload := range workloads {
+		namespaces = append(namespaces, workload.Namespace)
+	}
+	slices.Sort(namespaces)
+	return slices.Compact(namespaces), nil
+}
+
 // Workload returns the workload with this name wherever it runs: one instance per
 // cluster, namespace and kind, in that order, kept when it matches the filters that
 // are set. It returns hub.ErrNotFound when no cluster has a workload with this name.

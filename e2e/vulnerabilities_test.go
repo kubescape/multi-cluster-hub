@@ -179,4 +179,12 @@ func TestVulnerabilityResultsReachTheHub(t *testing.T) {
 		c.Container != "alpine" || c.Image != scannedImage || c.High["all"] != all["high"]["all"] || c.Medium["all"] != all["medium"]["all"] {
 		t.Errorf("GET /api/v1/workloads/scanned returns %+v, want the scanned workload with the counts %v", i, all)
 	}
+
+	var namespaces struct{ Items []string }
+	if err := getJSON(running.url+"/api/v1/namespaces?cluster="+clusterName, &namespaces); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(namespaces.Items, scannedNamespace) {
+		t.Errorf("GET /api/v1/namespaces returns %v, want it to hold %s", namespaces.Items, scannedNamespace)
+	}
 }

@@ -206,6 +206,30 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /api/v1/namespaces:
+    get:
+      tags: [workloads]
+      operationId: listNamespaces
+      summary: Namespaces that have scanned workloads.
+      description: The values that the `namespace` filter of the other endpoints can match.
+      parameters:
+        - $ref: "#/components/parameters/ClusterQuery"
+      responses:
+        "200":
+          description: Namespace names, each once, ordered by name.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
   /api/v1/raw/{cluster}/{group}/{version}/{resource}:
     get:
       tags: [raw]
