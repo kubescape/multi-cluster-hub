@@ -84,10 +84,12 @@ func TestVulnerabilityResultsReachTheHub(t *testing.T) {
 	}
 
 	first := summaries.Items[0]
+	type objectRef struct{ Group, Version, Resource, Namespace, Name string }
 	var summary struct {
 		Kind string
 		Spec struct {
-			Severities map[string]map[string]int
+			Severities         map[string]map[string]int
+			VulnerabilitiesRef struct{ All, Relevant objectRef }
 		}
 	}
 	if err := getJSON(running.url+vulnerabilityKinds+"vulnerabilitymanifestsummaries/"+first.Name+"?namespace="+first.Namespace, &summary); err != nil {
@@ -116,6 +118,8 @@ func TestVulnerabilityResultsReachTheHub(t *testing.T) {
 	want := map[string]any{
 		"workload_namespace": scannedNamespace, "workload_kind": "deployment", "workload_name": "scanned",
 		"container": "alpine", "image": scannedImage,
+		"all_ref_namespace": summary.Spec.VulnerabilitiesRef.All.Namespace, "all_ref_name": summary.Spec.VulnerabilitiesRef.All.Name,
+		"relevant_ref_namespace": summary.Spec.VulnerabilitiesRef.Relevant.Namespace, "relevant_ref_name": summary.Spec.VulnerabilitiesRef.Relevant.Name,
 	}
 	for _, severity := range []string{"critical", "high", "medium", "low", "negligible", "unknown"} {
 		want[severity+"_all"] = int64(summary.Spec.Severities[severity]["all"])
@@ -163,8 +167,10 @@ func TestVulnerabilityResultsReachTheHub(t *testing.T) {
 		Items []struct {
 			Cluster, Namespace, Kind, Workload string
 			Containers                         []struct {
-				Container, Image string
-				High, Medium     counts
+				Container, Image   string
+				High, Medium       counts
+				SummaryRef         objectRef
+				VulnerabilitiesRef struct{ All, Relevant *objectRef }
 			}
 		}
 	}
@@ -178,6 +184,23 @@ func TestVulnerabilityResultsReachTheHub(t *testing.T) {
 	if c := i.Containers[0]; i.Cluster != clusterName || i.Namespace != scannedNamespace || i.Kind != "deployment" || i.Workload != "scanned" ||
 		c.Container != "alpine" || c.Image != scannedImage || c.High["all"] != all["high"]["all"] || c.Medium["all"] != all["medium"]["all"] {
 		t.Errorf("GET /api/v1/workloads/scanned returns %+v, want the scanned workload with the counts %v", i, all)
+	}
+
+	// The container names the summary and the full list behind its counts, and the raw API returns both.
+	container := i.Containers[0]
+	for kind, ref := range map[string]*objectRef{"VulnerabilityManifestSummary": &container.SummaryRef, "VulnerabilityManifest": container.VulnerabilitiesRef.All} {
+		if ref == nil {
+			t.Errorf("the container has no reference to its %s", kind)
+			continue
+		}
+		var object struct{ Kind string }
+		path := "/api/v1/raw/" + clusterName + "/" + ref.Group + "/" + ref.Version + "/" + ref.Resource + "/" + ref.Name + "?namespace=" + ref.Namespace
+		if err := getJSON(running.url+path, &object); err != nil || object.Kind != kind {
+			t.Errorf("GET %s returns the kind %q (%v), want %s", path, object.Kind, err, kind)
+		}
+	}
+	if container.SummaryRef.Namespace != first.Namespace || container.SummaryRef.Name != first.Name {
+		t.Errorf("the container's summary is %+v, want %s/%s", container.SummaryRef, first.Namespace, first.Name)
 	}
 
 	var options struct{ Clusters, Namespaces, Kinds, Workloads, Containers []string }

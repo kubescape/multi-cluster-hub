@@ -19,6 +19,23 @@ func withSeverities(body map[string]any, counts views.SeverityCounts) map[string
 	return body
 }
 
+// objectRef is the ObjectRef schema of the API.
+func objectRef(ref *views.ObjectRef) any {
+	if ref == nil {
+		return nil
+	}
+	return map[string]string{
+		"group": ref.Group, "version": ref.Version, "resource": ref.Resource, "namespace": ref.Namespace, "name": ref.Name,
+	}
+}
+
+// withSources adds the references to the objects behind a container's counts to a body.
+func withSources(body map[string]any, sources views.Sources) map[string]any {
+	body["summaryRef"] = objectRef(&sources.Summary)
+	body["vulnerabilitiesRef"] = map[string]any{"all": objectRef(sources.All), "relevant": objectRef(sources.Relevant)}
+	return body
+}
+
 // filterOf reads the five filters that every list of workload data takes.
 func filterOf(r *http.Request) views.Filter {
 	query := r.URL.Query()
@@ -73,10 +90,10 @@ func listWorkloadVulnerabilities(vulnerabilities *views.Vulnerabilities) http.Ha
 		}
 		items := make([]map[string]any, 0, len(workloads))
 		for _, workload := range workloads {
-			items = append(items, withSeverities(map[string]any{
+			items = append(items, withSources(withSeverities(map[string]any{
 				"cluster": workload.Cluster, "namespace": workload.Namespace, "kind": workload.Kind,
 				"workload": workload.Workload, "container": workload.Container, "image": workload.Image,
-			}, workload.Counts))
+			}, workload.Counts), workload.Sources))
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"items": items})
 	}
@@ -98,9 +115,9 @@ func getWorkload(vulnerabilities *views.Vulnerabilities) http.HandlerFunc {
 		for _, instance := range instances {
 			containers := make([]map[string]any, 0, len(instance.Containers))
 			for _, container := range instance.Containers {
-				containers = append(containers, withSeverities(map[string]any{
+				containers = append(containers, withSources(withSeverities(map[string]any{
 					"container": container.Container, "image": container.Image,
-				}, container.Counts))
+				}, container.Counts), container.Sources))
 			}
 			items = append(items, map[string]any{
 				"cluster": instance.Cluster, "namespace": instance.Namespace, "kind": instance.Kind,

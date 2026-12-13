@@ -10,7 +10,11 @@ import (
 	"github.com/kubescape/multi-cluster-hub/internal/hub"
 )
 
-const vulnSummaryTable = "vuln_summaries"
+const (
+	vulnSummaryTable = "vuln_summaries"
+	// A summary names only the namespace and the name of a full list.
+	vulnListResource = "vulnerabilitymanifests"
+)
 
 // ErrUnknownSeverity is returned for a severity that is not one of Severities.
 var ErrUnknownSeverity = errors.New("unknown severity")
@@ -33,6 +37,23 @@ type ClusterVulnerabilities struct {
 	Counts  SeverityCounts
 }
 
+// ObjectRef names a synced object of a cluster the way the raw API addresses it.
+type ObjectRef struct {
+	Group     string // empty for the core group
+	Version   string
+	Resource  string
+	Namespace string
+	Name      string
+}
+
+// Sources are the synced objects behind the counts of a workload container.
+type Sources struct {
+	Summary ObjectRef
+	// All and Relevant are the full lists that the summary refers to, nil when it names none.
+	All      *ObjectRef
+	Relevant *ObjectRef
+}
+
 // WorkloadVulnerabilities are the vulnerabilities of one container of a workload.
 type WorkloadVulnerabilities struct {
 	Cluster   string
@@ -42,6 +63,7 @@ type WorkloadVulnerabilities struct {
 	Container string
 	Image     string
 	Counts    SeverityCounts
+	Sources   Sources
 }
 
 // Container is one container of a workload instance.
@@ -49,6 +71,7 @@ type Container struct {
 	Container string
 	Image     string
 	Counts    SeverityCounts
+	Sources   Sources
 }
 
 // WorkloadInstance is a workload in one cluster and namespace.
@@ -115,10 +138,24 @@ func (v *Vulnerabilities) workloads(ctx context.Context, filter Filter) ([]Workl
 				value, _ := row.Values[column].(string)
 				return value
 			}
+			summary := ObjectRef{
+				Group: row.Key.Kind.Group, Version: row.Key.Kind.Version, Resource: row.Key.Kind.Resource,
+				Namespace: row.Key.Namespace, Name: row.Key.Name,
+			}
+			list := func(which string) *ObjectRef {
+				if text(which+"_ref_name") == "" {
+					return nil
+				}
+				return &ObjectRef{
+					Group: summary.Group, Version: summary.Version, Resource: vulnListResource,
+					Namespace: text(which + "_ref_namespace"), Name: text(which + "_ref_name"),
+				}
+			}
 			workload := WorkloadVulnerabilities{
 				Cluster: member.Name, Namespace: text("workload_namespace"), Kind: text("workload_kind"),
 				Workload: text("workload_name"), Container: text("container"), Image: text("image"),
-				Counts: SeverityCounts{},
+				Counts:  SeverityCounts{},
+				Sources: Sources{Summary: summary, All: list("all"), Relevant: list("relevant")},
 			}
 			for _, severity := range Severities {
 				all, _ := row.Values[severity+"_all"].(int64)
@@ -232,7 +269,8 @@ func (v *Vulnerabilities) Workload(ctx context.Context, name string, filter Filt
 			instances = append(instances, WorkloadInstance{Cluster: c.Cluster, Namespace: c.Namespace, Kind: c.Kind, Workload: name})
 			last++
 		}
-		instances[last].Containers = append(instances[last].Containers, Container{Container: c.Container, Image: c.Image, Counts: c.Counts})
+		instances[last].Containers = append(instances[last].Containers,
+			Container{Container: c.Container, Image: c.Image, Counts: c.Counts, Sources: c.Sources})
 	}
 	return instances, nil
 }

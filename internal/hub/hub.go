@@ -50,6 +50,8 @@ type ObjectMeta struct {
 type Row struct {
 	Table  string
 	Values map[string]any
+	// Key is the object the row came from. Rows sets it; Upsert takes the key of the metadata.
+	Key ObjectKey
 }
 
 type Cluster struct {
@@ -122,7 +124,8 @@ type Index interface {
 	Counts(ctx context.Context, cluster ClusterID) (map[Kind]int, error)
 	// NewestSync returns the latest SyncedAt of a cluster's objects, or the zero time when it has none.
 	NewestSync(ctx context.Context, cluster ClusterID) (time.Time, error)
-	// Rows returns the derived rows of one table for a cluster in no particular order.
+	// Rows returns the derived rows of one table for a cluster, each with the key of its object,
+	// in no particular order.
 	Rows(ctx context.Context, cluster ClusterID, table string) ([]Row, error)
 	// Purge removes everything of a cluster.
 	Purge(ctx context.Context, cluster ClusterID) error

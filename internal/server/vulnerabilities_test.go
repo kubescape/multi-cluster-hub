@@ -35,6 +35,11 @@ const (
 	sampleCounts = `"critical":{"all":1,"relevant":0},"high":{"all":0,"relevant":0}`
 	restOfCounts = `"low":{"all":2,"relevant":0},"medium":{"all":5,"relevant":0}`
 	noCounts     = `"negligible":{"all":0,"relevant":0},"unknown":{"all":0,"relevant":0}`
+	// A container's body ends with its last counts and the references to its objects, sorted by key.
+	containerEnd = `"negligible":{"all":0,"relevant":0},` +
+		`"summaryRef":{"group":"spdx.softwarecomposition.kubescape.io","name":"deployment-scanned-second","namespace":"hub-e2e-vuln","resource":"vulnerabilitymanifestsummaries","version":"v1beta1"},` +
+		`"unknown":{"all":0,"relevant":0},` +
+		`"vulnerabilitiesRef":{"all":{"group":"spdx.softwarecomposition.kubescape.io","name":"docker.io-library-busybox-1.36-b11662","namespace":"kubescape","resource":"vulnerabilitymanifests","version":"v1beta1"},"relevant":null}`
 )
 
 func TestVulnerabilityEndpoints(t *testing.T) {
@@ -42,9 +47,9 @@ func TestVulnerabilityEndpoints(t *testing.T) {
 	total := `{"items":[{"cluster":"prod",` + sampleCounts + `,` + restOfCounts + `,` + noCounts + `}]}`
 	workload := `{"items":[{"cluster":"prod","container":"second",` + sampleCounts +
 		`,"image":"docker.io/library/busybox:1.36","kind":"deployment",` + restOfCounts +
-		`,"namespace":"hub-e2e-vuln",` + noCounts + `,"workload":"scanned"}]}`
+		`,"namespace":"hub-e2e-vuln",` + containerEnd + `,"workload":"scanned"}]}`
 	instance := `{"items":[{"cluster":"prod","complianceScore":null,"containers":[{"container":"second",` + sampleCounts +
-		`,"image":"docker.io/library/busybox:1.36",` + restOfCounts + `,` + noCounts +
+		`,"image":"docker.io/library/busybox:1.36",` + restOfCounts + `,` + containerEnd +
 		`}],"kind":"deployment","namespace":"hub-e2e-vuln","workload":"scanned"}]}`
 	const none = `{"items":[]}`
 	const options = `{"clusters":["prod"],"containers":["second"],"kinds":["deployment"],"namespaces":["hub-e2e-vuln"],"workloads":["scanned"]}`

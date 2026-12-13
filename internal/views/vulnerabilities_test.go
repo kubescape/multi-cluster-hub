@@ -59,8 +59,9 @@ func (f *fleet) summaryOf(kind, cluster, namespace, workload, container string, 
 	f.t.Helper()
 	object := fmt.Sprintf(`{"metadata":{"labels":{"kubescape.io/workload-namespace":%q,"kubescape.io/workload-kind":%q,
 		"kubescape.io/workload-name":%q,"kubescape.io/workload-container-name":%q},"annotations":{"kubescape.io/image-tag":%q}},
-		"spec":{"severities":{"critical":{"all":%d},"high":{"all":%d,"relevant":%d},"medium":{"all":1},"low":{"all":0},"negligible":{"all":0},"unknown":{"all":0}}}}`,
-		namespace, kind, workload, container, container+":1", critical, high, relevantHigh)
+		"spec":{"severities":{"critical":{"all":%d},"high":{"all":%d,"relevant":%d},"medium":{"all":1},"low":{"all":0},"negligible":{"all":0},"unknown":{"all":0}},
+		"vulnerabilitiesRef":{"all":{"kind":"vulnerabilitymanifests","namespace":"kubescape","name":%q},"relevant":{"kind":"","namespace":"","name":""}}}}`,
+		namespace, kind, workload, container, container+":1", critical, high, relevantHigh, container+"-1")
 	extractor := extract.VulnerabilitySummary{}
 	key := hub.ObjectKey{Cluster: f.ids[cluster], Kind: extractor.Kind(), Namespace: namespace, Name: kind + "-" + workload + "-" + container}
 	rows, err := extractor.Extract(key, []byte(object))
@@ -90,6 +91,15 @@ func counts(critical, high, relevantHigh, medium int64) views.SeverityCounts {
 	return views.SeverityCounts{
 		"critical": {All: critical}, "high": {All: high, Relevant: relevantHigh}, "medium": {All: medium},
 		"low": {}, "negligible": {}, "unknown": {},
+	}
+}
+
+// sources are the objects behind a container that fleet.summary indexed in the namespace web.
+func sources(summary, list string) views.Sources {
+	kind := extract.VulnerabilitySummary{}.Kind()
+	return views.Sources{
+		Summary: views.ObjectRef{Group: kind.Group, Version: kind.Version, Resource: kind.Resource, Namespace: "web", Name: summary},
+		All:     &views.ObjectRef{Group: kind.Group, Version: kind.Version, Resource: "vulnerabilitymanifests", Namespace: "kubescape", Name: list},
 	}
 }
 
@@ -157,7 +167,7 @@ func TestWorkloads(t *testing.T) {
 	workloads, err := vulnerabilities.Workloads(t.Context(), views.Filter{Cluster: "prod"}, "critical")
 	want := []views.WorkloadVulnerabilities{{
 		Cluster: "prod", Namespace: "web", Kind: "deployment", Workload: "shop", Container: "nginx", Image: "nginx:1",
-		Counts: counts(2, 3, 1, 1),
+		Counts: counts(2, 3, 1, 1), Sources: sources("deployment-shop-nginx", "nginx-1"),
 	}}
 	if err != nil || !reflect.DeepEqual(workloads, want) {
 		t.Errorf("Workloads() = %+v, %v, want %+v", workloads, err, want)
@@ -250,7 +260,9 @@ func TestWorkload(t *testing.T) {
 	instances, err := vulnerabilities.Workload(t.Context(), "shop", views.Filter{Cluster: "dev", Namespace: "web"})
 	want := []views.WorkloadInstance{{
 		Cluster: "dev", Namespace: "web", Kind: "deployment", Workload: "shop",
-		Containers: []views.Container{{Container: "nginx", Image: "nginx:1", Counts: counts(1, 0, 0, 1)}},
+		Containers: []views.Container{{
+			Container: "nginx", Image: "nginx:1", Counts: counts(1, 0, 0, 1), Sources: sources("deployment-shop-nginx", "nginx-1"),
+		}},
 	}}
 	if err != nil || !reflect.DeepEqual(instances, want) {
 		t.Errorf("Workload() = %+v, %v, want %+v", instances, err, want)

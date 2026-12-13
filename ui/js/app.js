@@ -1,5 +1,5 @@
 /* Kubescape Hub UI — app logic. Vanilla JS, hash-based routing.
- * Clusters, Vulnerabilities and Settings use the hub API. The other pages still show sample data. */
+ * Compliance and the API explorer still show sample data. The other pages use the hub API. */
 
 /* ============ small utils ============ */
 
@@ -34,11 +34,6 @@ function fmtAgo(iso) {
 function isStaleData(iso) {
   if (!iso) return true;
   return Date.now() - new Date(iso).getTime() > 60 * 60 * 1000; // > 1 hour old
-}
-
-function sevPill(cls, n) {
-  var c = n > 0 ? "sev sev-" + cls : "sev sev-zero";
-  return '<span class="' + c + '" title="' + cls + '">' + n + "</span>";
 }
 
 function statusBadge(status) {
@@ -87,8 +82,9 @@ function showError(sel, message) {
 
 /* ============ hub API ============ */
 
-/* Paths are relative, so the UI also works when the hub is under a path prefix. */
-function api(method, path, body) {
+/* Sends a request and returns the answer as text. Paths are relative, so the UI also
+ * works when the hub is under a path prefix. */
+function request(method, path, body) {
   var options = { method: method, headers: {} };
   if (body !== undefined) {
     options.headers["Content-Type"] = "application/json";
@@ -96,15 +92,22 @@ function api(method, path, body) {
   }
   return fetch(path, options).then(function (response) {
     return response.text().then(function (text) {
-      var data = null;
-      try { data = JSON.parse(text); } catch (e) { /* an error page of a gateway */ }
       if (!response.ok) {
+        var data = null;
+        try { data = JSON.parse(text); } catch (e) { /* an error page of a gateway */ }
         throw new Error(data && data.error ? data.error : "the hub answered " + response.status);
       }
-      return data;
+      return text;
     });
   }, function () {
     throw new Error("cannot reach the hub");
+  });
+}
+
+/* Like request, for an answer in JSON. */
+function api(method, path, body) {
+  return request(method, path, body).then(function (text) {
+    try { return JSON.parse(text); } catch (e) { return null; }
   });
 }
 
@@ -145,6 +148,7 @@ function route() {
 var refreshers = {
   clusters: renderClusters,
   vulnerabilities: renderVulnerabilities,
+  workloads: loadWorkloadDetail,
   settings: loadSettingsAsOf // not the form: a refresh must not undo what the user types
 };
 
@@ -198,7 +202,7 @@ function showClusters(clusters) {
   }
   empty.classList.add("hidden");
 
-  var rows = clusters.map(function (c) {
+  var rows = clusters.map(function (c, index) {
     return "<tr>" +
       "<td><strong>" + esc(c.name) + "</strong></td>" +
       "<td>" + statusBadge(c.status) + "</td>" +
@@ -207,7 +211,7 @@ function showClusters(clusters) {
         ? "<td title='" + esc(fmtTime(c.dataAsOf)) + "'>" + esc(fmtAgo(c.dataAsOf)) + staleBadge(c.dataAsOf) + "</td>"
         : "<td>—</td>") +
       "<td>" + c.objectCount.toLocaleString() + "</td>" +
-      kindsCell(c.syncedKinds) +
+      kindsCell(c, index) +
       '<td><button class="btn-link" disabled title="Not available yet">Remove</button></td>' +
       "</tr>";
   }).join("");
@@ -217,16 +221,24 @@ function showClusters(clusters) {
     "<th>Cluster</th><th>Status</th><th>Last seen</th><th>Data as of</th>" +
     "<th>Objects</th><th>Synced kinds</th><th></th>" +
     "</tr></thead><tbody>" + rows + "</tbody></table>";
+
+  $all("#clusters-table-wrap [data-objects-of]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      openObjectsDialog(clusters[btn.getAttribute("data-objects-of")]);
+    });
+  });
 }
 
-/* The cell shows how many kinds a cluster synced. Its tooltip lists them with their object counts. */
-function kindsCell(kinds) {
+function kindName(k) { return k.resource + (k.group ? "." + k.group : ""); }
+
+/* The cell shows how many kinds a cluster synced and opens the list of its objects.
+ * Its tooltip lists the kinds with their object counts. */
+function kindsCell(cluster, index) {
+  var kinds = cluster.syncedKinds;
   if (kinds.length === 0) return '<td class="kinds">—</td>';
-  var list = kinds.map(function (k) {
-    return k.resource + (k.group ? "." + k.group : "") + ": " + k.objects.toLocaleString();
-  }).join("\n");
-  return '<td class="kinds" title="' + esc(list) + '">' +
-    kinds.length + (kinds.length === 1 ? " kind" : " kinds") + "</td>";
+  var list = kinds.map(function (k) { return kindName(k) + ": " + k.objects.toLocaleString(); }).join("\n");
+  return '<td class="kinds" title="' + esc(list) + '"><button class="btn-link plain" data-objects-of="' + index + '">' +
+    kinds.length + (kinds.length === 1 ? " kind" : " kinds") + "</button></td>";
 }
 
 /* ---- Add cluster dialog ---- */
@@ -461,226 +473,182 @@ function renderCompliance() {
 
 /* ============ Workload detail page ============ */
 
-var selectedWorkload = null;
-var wlFilters = { cluster: "", namespace: "" };
+var workloadFilters = { cluster: "", namespace: "", kind: "", workload: "", container: "" };
+var workloadLoads = 0; // only the newest load may show its answer
 
+/* The workload comes from the address, so a link to the page opens the same workload. */
 function renderWorkloadDetail(arg) {
-  setAsOf("workload-asof");
-  var names = MockStore.getWorkloadNames();
-  if (arg && names.indexOf(arg) >= 0) selectedWorkload = arg;
-  if (!selectedWorkload || names.indexOf(selectedWorkload) < 0) selectedWorkload = names[0] || null;
+  workloadFilters.workload = arg || "";
+  loadWorkloadDetail();
+}
 
-  fillSelect("#workload-filter-cluster",
-    MockStore.getClusters().map(function (c) { return c.name; }), wlFilters.cluster);
-  var namespaces = [];
-  MockStore.getVulnWorkloads().forEach(function (r) {
-    if (namespaces.indexOf(r.namespace) < 0) namespaces.push(r.namespace);
+function loadWorkloadDetail() {
+  var load = ++workloadLoads;
+  var name = workloadFilters.workload;
+  Promise.all([
+    api("GET", "api/v1/clusters"),
+    api("GET", "api/v1/filters" + query(workloadFilters)),
+    !name ? null : api("GET", "api/v1/workloads/" + encodeURIComponent(name) +
+      query(Object.assign({}, workloadFilters, { workload: "" }))).catch(function (err) { return { error: err.message }; })
+  ]).then(function (answers) {
+    if (load !== workloadLoads) return;
+    var clusters = {};
+    answers[0].items.forEach(function (c) { clusters[c.name] = c; });
+    setAsOf("workload-asof", answers[0].items);
+    filterNames.forEach(function (n) {
+      fillSelect("#workload-filter-" + n, answers[1][n + "s"], workloadFilters[n]);
+    });
+    showWorkload(name, answers[2], clusters);
+  }).catch(function (err) {
+    if (load !== workloadLoads) return;
+    $("#workload-detail-wrap").innerHTML =
+      '<p class="form-error">Cannot load the page: ' + esc(err.message) + "</p>";
   });
-  fillSelect("#workload-filter-namespace", namespaces.sort(), wlFilters.namespace);
+}
 
-  var sel = $("#workload-select");
-  sel.innerHTML = names.map(function (n) {
-    return '<option value="' + esc(n) + '">' + esc(n) + "</option>";
-  }).join("");
-  if (selectedWorkload) sel.value = selectedWorkload;
-
+function showWorkload(name, answer, clusters) {
   var wrap = $("#workload-detail-wrap");
-  if (!selectedWorkload) {
-    wrap.innerHTML = '<p class="hint">No workload data available.</p>';
+  if (!name) {
+    wrap.innerHTML = '<p class="hint">Choose a workload to see it in every cluster that runs it.</p>';
     return;
   }
-
-  var instances = MockStore.getWorkloadInstances(selectedWorkload).filter(function (i) {
-    if (wlFilters.cluster && i.cluster !== wlFilters.cluster) return false;
-    if (wlFilters.namespace && i.namespace !== wlFilters.namespace) return false;
-    return true;
-  });
-  if (instances.length === 0) {
-    wrap.innerHTML = '<p class="hint">No instances of <strong>' + esc(selectedWorkload) +
+  if (answer.error) {
+    wrap.innerHTML = '<p class="form-error">Cannot load the workload: ' + esc(answer.error) + "</p>";
+    return;
+  }
+  if (answer.items.length === 0) {
+    wrap.innerHTML = '<p class="hint">No instances of <strong>' + esc(name) +
       "</strong> match the current filters.</p>";
     return;
   }
-  var images = [];
-  instances.forEach(function (i) { if (images.indexOf(i.image) < 0) images.push(i.image); });
 
-  var intro =
-    '<div class="panel"><h2>' + esc(selectedWorkload) + "</h2>" +
-    '<p class="hint">Deployed in ' + instances.length + " cluster" +
-    (instances.length === 1 ? "" : "s") + " · " +
-    (images.length === 1
-      ? "same image everywhere: <code>" + esc(images[0]) + "</code>"
-      : images.length + " different image versions across the fleet") +
-    "</p></div>";
+  var refs = []; // the objects that the buttons of the cards open
+  function rawButton(label, cluster, ref) {
+    if (!ref) return "";
+    refs.push({ cluster: cluster, ref: ref });
+    return '<button class="btn-link plain" data-raw="' + (refs.length - 1) + '">' + label + "</button>";
+  }
 
-  var cards = instances.map(function (i) {
-    var cl = MockStore.getCluster(i.cluster);
-    var score = MockStore.getWorkloadComplianceScore(selectedWorkload, i.cluster);
+  wrap.innerHTML = '<div class="workload-clusters">' + answer.items.map(function (i) {
+    var cl = clusters[i.cluster];
     return '<div class="card workload-card">' +
       "<h3>" + esc(i.cluster) + " " + (cl ? statusBadge(cl.status) : "") + "</h3>" +
-      '<div class="meta">' + esc(i.kind) + " · ns: " + esc(i.namespace) +
-      "<br>image: <code>" + esc(i.image) + "</code></div>" +
-      '<div class="sev-line">' +
-      sevPill("critical", i.critical) + sevPill("high", i.high) +
-      sevPill("medium", i.medium) + sevPill("low", i.low) +
-      "</div>" +
-      '<div class="score-line">Compliance: ' +
-      (score === null
-        ? '<span class="score-cell score-na">n/a</span>'
-        : '<span class="score-cell ' + scoreCellClass(score) + '">' + score + "%</span>") +
-      "</div>" +
-      '<div class="card-sub">data as of ' +
-      (cl ? esc(fmtAgo(cl.dataAsOf)) + staleBadge(cl.dataAsOf) : "—") + "</div>" +
-      '<div class="card-sub raw-row">Raw: <select class="raw-kind">' +
-      (cl ? cl.syncedKinds : []).map(function (k) {
-        return '<option value="' + esc(k) + '">' + esc(k) + "</option>";
+      '<div class="meta">' + esc(i.kind) + " · ns: " + esc(i.namespace) + "</div>" +
+      i.containers.map(function (c) {
+        return '<div class="container"><strong>' + esc(c.container) + "</strong> <code>" + esc(c.image) + "</code>" +
+          '<div class="sev-line">' +
+          severities.map(function (s) { return countsPill(s, c[s]); }).join("") + "</div>" +
+          '<div class="raw-row">' +
+          rawButton("Summary", i.cluster, c.summaryRef) +
+          rawButton("Full details", i.cluster, c.vulnerabilitiesRef.all) +
+          rawButton("Relevant details", i.cluster, c.vulnerabilitiesRef.relevant) +
+          "</div></div>";
       }).join("") +
-      '</select> <button class="btn-link" data-raw-cluster="' + esc(i.cluster) +
-      '" data-raw-ns="' + esc(i.namespace) + '">View YAML</button></div>' +
+      '<div class="score-line">Compliance: ' +
+      (i.complianceScore === null
+        ? '<span class="score-cell score-na">n/a</span>'
+        : '<span class="score-cell ' + scoreCellClass(i.complianceScore) + '">' + i.complianceScore + "%</span>") +
+      "</div>" +
+      (cl && cl.dataAsOf
+        ? '<div class="card-sub">data as of ' + esc(fmtAgo(cl.dataAsOf)) + staleBadge(cl.dataAsOf) + "</div>"
+        : "") +
       "</div>";
-  }).join("");
+  }).join("") + "</div>";
 
-  wrap.innerHTML = intro + '<div class="workload-clusters">' + cards + "</div>";
-
-  $all("[data-raw-cluster]").forEach(function (btn) {
+  $all("#workload-detail-wrap [data-raw]").forEach(function (btn) {
     btn.addEventListener("click", function () {
-      var kind = btn.parentElement.querySelector(".raw-kind").value;
-      openRawModal(btn.getAttribute("data-raw-cluster"), btn.getAttribute("data-raw-ns"), selectedWorkload, kind);
+      var target = refs[btn.getAttribute("data-raw")];
+      openRawDialog(target.cluster, target.ref);
+    });
+  });
+}
+
+function wireWorkloadFilters() {
+  filterNames.forEach(function (name) {
+    $("#workload-filter-" + name).addEventListener("change", function () {
+      if (name === "workload") {
+        // The route loads the page for the new address.
+        location.hash = "#/workloads" + (this.value ? "/" + encodeURIComponent(this.value) : "");
+        return;
+      }
+      workloadFilters[name] = this.value;
+      loadWorkloadDetail();
     });
   });
 }
 
 /* ---- raw object dialog ---- */
 
-function toYaml(v, ind) {
-  ind = ind || "";
-  if (Array.isArray(v)) {
-    return v.map(function (item) {
-      if (item && typeof item === "object") {
-        var lines = toYaml(item, ind + "  ").split("\n");
-        lines[0] = ind + "- " + lines[0].slice(ind.length + 2);
-        return lines.join("\n");
-      }
-      return ind + "- " + item;
-    }).join("\n");
-  }
-  if (v && typeof v === "object") {
-    return Object.keys(v).map(function (k) {
-      var val = v[k];
-      if (val && typeof val === "object") return ind + k + ":\n" + toYaml(val, ind + "  ");
-      return ind + k + ": " + val;
-    }).join("\n");
-  }
-  return ind + String(v);
+/* The raw API path of the objects of a kind, or of one object when the reference has a name. */
+function rawPath(cluster, ref, format) {
+  var parts = [cluster, ref.group || "core", ref.version, ref.resource];
+  if (!ref.name) return "api/v1/raw/" + parts.map(encodeURIComponent).join("/");
+  return "api/v1/raw/" + parts.concat(ref.name).map(encodeURIComponent).join("/") +
+    query({ namespace: ref.namespace, format: format });
 }
 
-function rawMeta(i, cl, name) {
-  return {
-    name: name,
-    namespace: i.namespace,
-    labels: {
-      "kubescape.io/workload-kind": i.kind,
-      "kubescape.io/workload-name": i.workload,
-      "kubescape.io/workload-namespace": i.namespace
-    },
-    annotations: {
-      "hub.kubescape.io/cluster": i.cluster,
-      "hub.kubescape.io/received-at": cl ? cl.dataAsOf : ""
-    }
-  };
-}
+var rawLoads = 0; // only the newest load may show its answer
 
-/* one builder per synced kind — keep in step with mock syncedKinds */
-var RAW_BUILDERS = {
-  VulnerabilityManifestSummary: function (i, cl) {
-    return {
-      apiVersion: "spdx.softwarecomposition.kubescape.io/v1beta1",
-      kind: "VulnerabilityManifestSummary",
-      metadata: rawMeta(i, cl, i.kind.toLowerCase() + "-" + i.workload),
-      spec: {
-        severities: {
-          critical: { all: i.critical, relevant: Math.round(i.critical / 2) },
-          high: { all: i.high, relevant: Math.round(i.high / 2) },
-          medium: { all: i.medium, relevant: Math.round(i.medium / 3) },
-          low: { all: i.low, relevant: Math.round(i.low / 4) }
-        },
-        vulnerabilitiesRef: {
-          all: {
-            kind: "VulnerabilityManifest",
-            name: i.image.replace(/[/:@.]/g, "-"),
-            namespace: "kubescape"
-          }
-        }
-      }
-    };
-  },
-  ConfigurationScanSummary: function (i, cl) {
-    var score = MockStore.getWorkloadComplianceScore(i.workload, i.cluster);
-    if (score === null || score === undefined) score = 70;
-    return {
-      apiVersion: "spdx.softwarecomposition.kubescape.io/v1beta1",
-      kind: "ConfigurationScanSummary",
-      metadata: rawMeta(i, cl, i.kind.toLowerCase() + "-" + i.workload),
-      spec: {
-        score: score,
-        controls: {
-          passed: Math.round(score / 2),
-          failed: Math.round((100 - score) / 5),
-          skipped: 2
-        },
-        severities: {
-          critical: Math.max(0, Math.round((100 - score) / 25)),
-          high: Math.round((100 - score) / 10),
-          medium: Math.round((100 - score) / 6),
-          low: Math.round((100 - score) / 4)
-        }
-      }
-    };
-  },
-  SBOMSummary: function (i, cl) {
-    return {
-      apiVersion: "spdx.softwarecomposition.kubescape.io/v1beta1",
-      kind: "SBOMSummary",
-      metadata: rawMeta(i, cl, i.image.replace(/[/:@.]/g, "-")),
-      spec: {
-        image: i.image,
-        format: "SPDX 2.3",
-        packages: 140 + (i.critical + i.high + i.medium) * 3
-      }
-    };
-  },
-  Workload: function (i, cl) {
-    return {
-      apiVersion: "apps/v1",
-      kind: i.kind,
-      metadata: rawMeta(i, cl, i.workload),
-      spec: {
-        template: {
-          spec: {
-            containers: [{ name: i.workload, image: i.image }]
-          }
-        }
-      }
-    };
-  }
-};
-
-function buildRawObject(kind, i) {
-  var builder = RAW_BUILDERS[kind];
-  return builder ? builder(i, MockStore.getCluster(i.cluster)) : null;
-}
-
-function openRawModal(cluster, ns, workload, kind) {
-  var i = MockStore.getWorkloadInstances(workload).filter(function (x) {
-    return x.cluster === cluster && x.namespace === ns;
-  })[0];
-  if (!i) return;
-  var obj = buildRawObject(kind, i);
-  if (!obj) return;
-  $("#modal-raw-title").textContent = kind;
-  $("#raw-endpoint").textContent =
-    "GET /api/v1/raw/" + cluster + "/" + kind + "/" + ns + "/" + obj.metadata.name + "?format=yaml";
-  $("#raw-yaml").textContent = toYaml(obj);
+/* Shows one synced object as YAML, with links that download it. */
+function openRawDialog(cluster, ref) {
+  var load = ++rawLoads;
+  var path = rawPath(cluster, ref, "yaml");
+  $("#modal-raw-title").textContent = ref.name;
+  $("#raw-endpoint").textContent = "GET " + path;
+  $("#raw-yaml").textContent = "";
+  showError("#raw-error", "");
+  $("#raw-download-yaml").href = path;
+  $("#raw-download-yaml").download = ref.name + ".yaml";
+  $("#raw-download-json").href = rawPath(cluster, ref, "json");
+  $("#raw-download-json").download = ref.name + ".json";
   $("#modal-raw").classList.remove("hidden");
+  request("GET", path).then(function (text) {
+    if (load === rawLoads) $("#raw-yaml").textContent = text;
+  }).catch(function (err) {
+    if (load === rawLoads) showError("#raw-error", "Cannot load the object: " + err.message);
+  });
+}
+
+/* ---- synced objects dialog: every object the hub holds of a cluster ---- */
+
+var objectsLoads = 0; // only the newest load may show its answer
+
+function openObjectsDialog(cluster) {
+  $("#modal-objects-title").textContent = "Synced objects of " + cluster.name;
+  var select = $("#objects-kind");
+  select.innerHTML = cluster.syncedKinds.map(function (k, i) {
+    return '<option value="' + i + '">' + esc(kindName(k)) + " (" + k.objects.toLocaleString() + ")</option>";
+  }).join("");
+  select.onchange = function () { listObjects(cluster.name, cluster.syncedKinds[select.value]); };
+  select.onchange();
+  $("#modal-objects").classList.remove("hidden");
+}
+
+function listObjects(cluster, kind) {
+  var load = ++objectsLoads;
+  var wrap = $("#objects-list");
+  wrap.innerHTML = "";
+  showError("#objects-error", "");
+  api("GET", rawPath(cluster, kind)).then(function (data) {
+    if (load !== objectsLoads) return;
+    wrap.innerHTML = "<table><thead><tr><th>Namespace</th><th>Name</th><th>Synced</th></tr></thead><tbody>" +
+      data.items.map(function (o, i) {
+        return '<tr class="clickable" data-object="' + i + '" title="Open the object">' +
+          "<td>" + (esc(o.namespace) || "—") + "</td>" +
+          "<td><strong>" + esc(o.name) + "</strong></td>" +
+          "<td title='" + esc(fmtTime(o.syncedAt)) + "'>" + esc(fmtAgo(o.syncedAt)) + "</td></tr>";
+      }).join("") + "</tbody></table>";
+    $all("#objects-list tr.clickable").forEach(function (tr) {
+      tr.addEventListener("click", function () {
+        var o = data.items[tr.getAttribute("data-object")];
+        openRawDialog(cluster, {
+          group: kind.group, version: kind.version, resource: kind.resource, namespace: o.namespace, name: o.name
+        });
+      });
+    });
+  }).catch(function (err) {
+    if (load === objectsLoads) showError("#objects-error", "Cannot list the objects: " + err.message);
+  });
 }
 
 function wireRawDialog() {
@@ -689,19 +657,6 @@ function wireRawDialog() {
     var btn = $("#raw-copy");
     btn.textContent = "Copied!";
     setTimeout(function () { btn.textContent = "Copy YAML"; }, 1500);
-  });
-}
-
-function wireWorkloadSelect() {
-  $("#workload-select").addEventListener("change", function () {
-    location.hash = "#/workloads/" + encodeURIComponent(this.value);
-    renderWorkloadDetail(this.value);
-  });
-  $("#workload-filter-cluster").addEventListener("change", function () {
-    wlFilters.cluster = this.value; renderWorkloadDetail();
-  });
-  $("#workload-filter-namespace").addEventListener("change", function () {
-    wlFilters.namespace = this.value; renderWorkloadDetail();
   });
 }
 
@@ -756,7 +711,7 @@ document.addEventListener("DOMContentLoaded", function () {
   wireAddDialog();
   wireRawDialog();
   wireVulnFilters();
-  wireWorkloadSelect();
+  wireWorkloadFilters();
   wireSettings();
   wireRefresh();
   window.addEventListener("hashchange", route);

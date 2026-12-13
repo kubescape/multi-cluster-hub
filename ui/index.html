@@ -148,20 +148,28 @@
   <section id="page-workloads" class="page hidden">
     <header class="page-header">
       <div>
-        <h1>Workload detail <span class="badge badge-sample" title="Invented data. This page does not use the hub API yet.">sample data</span></h1>
+        <h1>Workload detail</h1>
         <p class="data-asof" id="workload-asof"></p>
       </div>
     </header>
+    <p class="hint">One workload in every cluster that runs it. Each count is <em>all / relevant</em>.
+      <em>Summary</em> and <em>Full details</em> open the objects that the cluster synced.</p>
 
     <div class="filters">
+      <label>Workload
+        <select id="workload-filter-workload"><option value="">Choose a workload</option></select>
+      </label>
       <label>Cluster
         <select id="workload-filter-cluster"><option value="">All clusters</option></select>
       </label>
       <label>Namespace
         <select id="workload-filter-namespace"><option value="">All namespaces</option></select>
       </label>
-      <label>Workload
-        <select id="workload-select"></select>
+      <label>Kind
+        <select id="workload-filter-kind"><option value="">All kinds</option></select>
+      </label>
+      <label>Container
+        <select id="workload-filter-container"><option value="">All containers</option></select>
       </label>
     </div>
 
@@ -282,13 +290,33 @@
   </div>
 </div>
 
-<!-- ===================== Raw object dialog ===================== -->
+<!-- ===================== Synced objects dialog ===================== -->
+<div class="modal-backdrop hidden" id="modal-objects">
+  <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="modal-objects-title">
+    <h2 id="modal-objects-title"></h2>
+    <div class="filters">
+      <label>Kind
+        <select id="objects-kind"></select>
+      </label>
+    </div>
+    <p class="form-error hidden" id="objects-error"></p>
+    <div id="objects-list"></div>
+    <div class="modal-actions">
+      <button class="btn btn-primary" data-close-modal>Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== Raw object dialog (after the objects dialog, so it opens above it) ===================== -->
 <div class="modal-backdrop hidden" id="modal-raw">
-  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-raw-title">
-    <h2 id="modal-raw-title">VulnerabilityManifestSummary</h2>
+  <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="modal-raw-title">
+    <h2 id="modal-raw-title"></h2>
     <p class="hint"><code id="raw-endpoint"></code></p>
+    <p class="form-error hidden" id="raw-error"></p>
     <pre class="helm-cmd raw-yaml" id="raw-yaml"></pre>
     <div class="modal-actions">
+      <a class="btn" id="raw-download-yaml">Download YAML</a>
+      <a class="btn" id="raw-download-json">Download JSON</a>
       <button class="btn" id="raw-copy">Copy YAML</button>
       <button class="btn btn-primary" data-close-modal>Close</button>
     </div>

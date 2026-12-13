@@ -32,7 +32,9 @@ func summaryKey() hub.ObjectKey {
 func wantRow() hub.Row {
 	return hub.Row{Table: "vuln_summaries", Values: map[string]any{
 		"workload_namespace": "hub-e2e-vuln", "workload_kind": "deployment", "workload_name": "scanned", "container": "second",
-		"image":        "docker.io/library/busybox:1.36",
+		"image":             "docker.io/library/busybox:1.36",
+		"all_ref_namespace": "kubescape", "all_ref_name": "docker.io-library-busybox-1.36-b11662",
+		"relevant_ref_namespace": "", "relevant_ref_name": "",
 		"critical_all": int64(1), "critical_relevant": int64(0),
 		"high_all": int64(0), "high_relevant": int64(0),
 		"medium_all": int64(5), "medium_relevant": int64(0),
@@ -131,7 +133,9 @@ func TestVulnerabilitySummaryRowFitsItsTable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []hub.Row{wantRow()}; !reflect.DeepEqual(stored, want) {
+	want := wantRow()
+	want.Key = summaryKey()
+	if !reflect.DeepEqual(stored, []hub.Row{want}) {
 		t.Errorf("Rows() = %v, want %v", stored, want)
 	}
 }

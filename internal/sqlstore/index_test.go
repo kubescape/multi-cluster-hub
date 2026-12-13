@@ -103,7 +103,9 @@ func TestIndexKeepsValueTypes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []hub.Row{control("C-0004", 8.1)}; !reflect.DeepEqual(rows, want) {
+	wantControl := control("C-0004", 8.1)
+	wantControl.Key = web
+	if want := []hub.Row{wantControl}; !reflect.DeepEqual(rows, want) {
 		t.Errorf("Rows(a, config_scan_controls) = %v, want %v", rows, want)
 	}
 }
@@ -140,6 +142,7 @@ func TestIndexRejectsBadRows(t *testing.T) {
 	if err := index.Upsert(ctx, metaOf(web, "before"), []hub.Row{good}); err != nil {
 		t.Fatal(err)
 	}
+	good.Key = web
 
 	tests := map[string]hub.Row{
 		"unknown table":               {Table: "objects", Values: map[string]any{"checksum": "x"}},

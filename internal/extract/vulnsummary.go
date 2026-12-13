@@ -25,7 +25,7 @@ func All() []hub.Extractor {
 }
 
 // VulnerabilitySummary derives one vuln_summaries row from a VulnerabilityManifestSummary:
-// the workload container it is about and its vulnerability counts.
+// the workload container it is about, its vulnerability counts, and the full lists it refers to.
 type VulnerabilitySummary struct{}
 
 var _ hub.Extractor = VulnerabilitySummary{}
@@ -47,7 +47,11 @@ func (VulnerabilitySummary) Extract(_ hub.ObjectKey, object []byte) ([]hub.Row, 
 			Annotations map[string]string `json:"annotations"`
 		} `json:"metadata"`
 		Spec struct {
-			Severities map[string]counters `json:"severities"`
+			Severities         map[string]counters `json:"severities"`
+			VulnerabilitiesRef map[string]struct {
+				Namespace string `json:"namespace"`
+				Name      string `json:"name"`
+			} `json:"vulnerabilitiesRef"`
 		} `json:"spec"`
 	}
 	if err := json.Unmarshal(object, &summary); err != nil {
@@ -69,6 +73,10 @@ func (VulnerabilitySummary) Extract(_ hub.ObjectKey, object []byte) ([]hub.Row, 
 		count := summary.Spec.Severities[severity]
 		values[severity+"_all"] = count.All
 		values[severity+"_relevant"] = count.Relevant
+	}
+	for _, list := range []string{"all", "relevant"} {
+		ref := summary.Spec.VulnerabilitiesRef[list]
+		values[list+"_ref_namespace"], values[list+"_ref_name"] = ref.Namespace, ref.Name
 	}
 	return []hub.Row{{Table: vulnSummaryTable, Values: values}}, nil
 }

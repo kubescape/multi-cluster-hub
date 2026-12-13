@@ -640,6 +640,45 @@ components:
           items:
             type: string
 
+    ObjectRef:
+      type: object
+      description: A synced object of the cluster. Its fields fill the path of `/api/v1/raw/...`; an empty group stands for `core`.
+      required: [group, version, resource, namespace, name]
+      properties:
+        group:
+          type: string
+        version:
+          type: string
+        resource:
+          type: string
+        namespace:
+          type: string
+        name:
+          type: string
+
+    ContainerSources:
+      type: object
+      description: The synced objects behind the counts of a workload container.
+      required: [summaryRef, vulnerabilitiesRef]
+      properties:
+        summaryRef:
+          allOf:
+            - $ref: "#/components/schemas/ObjectRef"
+          description: The VulnerabilityManifestSummary that the counts come from.
+        vulnerabilitiesRef:
+          type: object
+          description: The full lists (VulnerabilityManifest) that the summary refers to. Null when it names none.
+          required: [all, relevant]
+          properties:
+            all:
+              allOf:
+                - $ref: "#/components/schemas/ObjectRef"
+              nullable: true
+            relevant:
+              allOf:
+                - $ref: "#/components/schemas/ObjectRef"
+              nullable: true
+
     ClusterVulnerabilities:
       allOf:
         - type: object
@@ -668,6 +707,7 @@ components:
             image:
               type: string
         - $ref: "#/components/schemas/SeverityCounts"
+        - $ref: "#/components/schemas/ContainerSources"
 
     ClusterCompliance:
       type: object
@@ -718,6 +758,7 @@ components:
                   image:
                     type: string
               - $ref: "#/components/schemas/SeverityCounts"
+              - $ref: "#/components/schemas/ContainerSources"
         complianceScore:
           type: number
           minimum: 0

@@ -9,7 +9,7 @@ import (
 // The hub may be published under a path prefix, where a URL that starts at the
 // root of the host misses the hub.
 func TestURLsAreRelative(t *testing.T) {
-	rootURL := regexp.MustCompile(`(href|src)="/[^"]*"|\b(api|fetch)\(("[A-Z]+", )?"/[^"]*"`)
+	rootURL := regexp.MustCompile(`(href|src)="/[^"]*"|\b(api|request|fetch)\(("[A-Z]+", )?"/[^"]*"`)
 	files := 0
 	err := fs.WalkDir(Files, ".", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {

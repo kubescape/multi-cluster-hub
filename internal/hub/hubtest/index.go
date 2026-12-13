@@ -130,8 +130,10 @@ func Index(t *testing.T, newIndex func(t *testing.T) hub.Index) {
 		}
 		rows, err := index.Rows(ctx, "a", "t2")
 		noError(t, err)
-		if len(rows) != 1 || !reflect.DeepEqual(rows[0], row("t2", "web")) {
-			t.Errorf("Rows(a, t2) = %v, want %v", rows, []hub.Row{row("t2", "web")})
+		want := row("t2", "web")
+		want.Key = web
+		if len(rows) != 1 || !reflect.DeepEqual(rows[0], want) {
+			t.Errorf("Rows(a, t2) = %v, want %v with the key of its object", rows, want)
 		}
 
 		noError(t, index.Upsert(ctx, meta(web, "sum", "2"), []hub.Row{row("t1", "web-2")}))

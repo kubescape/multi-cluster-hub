@@ -250,7 +250,25 @@ func (x *Index) Rows(ctx context.Context, cluster hub.ClusterID, table string) (
 		}
 		row := hub.Row{Table: table, Values: map[string]any{}}
 		for i, column := range columns {
-			if isKeyColumn[column.Name()] || values[i] == nil {
+			if isKeyColumn[column.Name()] {
+				text, _ := values[i].(string)
+				switch column.Name() {
+				case "cluster_id":
+					row.Key.Cluster = hub.ClusterID(text)
+				case "api_group":
+					row.Key.Kind.Group = text
+				case "api_version":
+					row.Key.Kind.Version = text
+				case "resource":
+					row.Key.Kind.Resource = text
+				case "namespace":
+					row.Key.Namespace = text
+				case "name":
+					row.Key.Name = text
+				}
+				continue
+			}
+			if values[i] == nil {
 				continue
 			}
 			row.Values[column.Name()] = rowValue(column.DatabaseTypeName(), values[i])

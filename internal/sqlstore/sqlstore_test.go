@@ -88,9 +88,10 @@ func TestPerKindTablesAcceptRows(t *testing.T) {
 		"objects": `INSERT INTO objects (` + keyColumns + `, checksum, resource_version, synced_at, blob_id)
 			VALUES (` + key + `, 'abc', '7', 0, 'b-1')`,
 		"vuln_summaries": `INSERT INTO vuln_summaries (` + keyColumns + `, workload_namespace, workload_kind, workload_name, container, image,
+			all_ref_namespace, all_ref_name, relevant_ref_namespace, relevant_ref_name,
 			critical_all, critical_relevant, high_all, high_relevant, medium_all, medium_relevant,
 			low_all, low_relevant, negligible_all, negligible_relevant, unknown_all, unknown_relevant)
-			VALUES (` + key + `, 'default', 'Deployment', 'web', 'nginx', 'nginx:1.25', 1, 0, 2, 1, 3, 0, 4, 0, 5, 0, 6, 0)`,
+			VALUES (` + key + `, 'default', 'Deployment', 'web', 'nginx', 'nginx:1.25', 'kubescape', 'nginx-1.25', '', '', 1, 0, 2, 1, 3, 0, 4, 0, 5, 0, 6, 0)`,
 		"config_scan_summaries": `INSERT INTO config_scan_summaries (` + keyColumns + `,
 			workload_api_group, workload_api_version, workload_kind, workload_name, critical, high, medium, low, unknown)
 			VALUES (` + key + `, 'apps', 'v1', 'Deployment', 'web', 0, 3, 11, 2, 0)`,
