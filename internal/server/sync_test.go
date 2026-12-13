@@ -1,8 +1,8 @@
 package server
 
 import (
-	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -13,6 +13,14 @@ import (
 	"time"
 
 	"github.com/gobwas/ws"
+	"github.com/gobwas/ws/wsutil"
+	"github.com/kubescape/multi-cluster-hub/internal/hub"
+	"github.com/kubescape/multi-cluster-hub/internal/ingest"
+	"github.com/kubescape/multi-cluster-hub/internal/s3store"
+	"github.com/kubescape/multi-cluster-hub/internal/s3store/s3storetest"
+	"github.com/kubescape/multi-cluster-hub/internal/sqlstore"
+	"github.com/kubescape/multi-cluster-hub/internal/syncadapter"
+	storageutils "github.com/kubescape/storage/pkg/utils"
 	"github.com/kubescape/synchronizer/adapters"
 	"github.com/kubescape/synchronizer/core"
 	"github.com/kubescape/synchronizer/domain"
@@ -21,49 +29,71 @@ import (
 
 const waitTimeout = 5 * time.Second
 
-// recordingAdapter is the synchronizer's mock server adapter. It also reports
-// the context of every Start and every Stop.
+// hubAdapter is the hub's own adapter over a real ingester.
+func hubAdapter(t *testing.T, s testStores) (adapters.Adapter, *ingest.Ingester) {
+	t.Helper()
+	bucket := s3storetest.NewBucket(t)
+	blobs, err := s3store.Open(t.Context(), s3store.Options{
+		Endpoint: bucket.Endpoint, Region: bucket.Region, Bucket: bucket.Name,
+		AccessKey: bucket.AccessKey, SecretKey: bucket.SecretKey,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	index, err := sqlstore.NewIndex(s.db, sqlstore.RowTables)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ingester, err := ingest.New(blobs, index, storageutils.CanonicalHash, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return syncadapter.New(ingester, s.registry), ingester
+}
+
+// recordingAdapter is the hub's adapter. It also reports the context of every
+// Start and every Stop.
 type recordingAdapter struct {
-	*adapters.MockAdapter
+	adapters.Adapter
 	started chan context.Context
 	stopped chan struct{}
 }
 
-func newRecordingAdapter() *recordingAdapter {
+func newRecordingAdapter(t *testing.T, s testStores) *recordingAdapter {
+	adapter, _ := hubAdapter(t, s)
 	return &recordingAdapter{
-		MockAdapter: adapters.NewMockAdapter(false),
-		started:     make(chan context.Context, 1),
-		stopped:     make(chan struct{}, 1),
+		Adapter: adapter,
+		started: make(chan context.Context, 1),
+		stopped: make(chan struct{}, 1),
 	}
 }
 
 func (a *recordingAdapter) Start(ctx context.Context) error {
 	a.started <- ctx
-	return a.MockAdapter.Start(ctx)
+	return a.Adapter.Start(ctx)
 }
 
 func (a *recordingAdapter) Stop(ctx context.Context) error {
 	a.stopped <- struct{}{}
-	return a.MockAdapter.Stop(ctx)
+	return a.Adapter.Stop(ctx)
 }
 
-// startHub serves the hub's routes with adapter behind real stores.
-func startHub(t *testing.T, adapter adapters.Adapter) (hubURL string, s testStores) {
+// startHub serves the hub's routes with adapter behind the stores.
+func startHub(t *testing.T, s testStores, adapter adapters.Adapter) (hubURL string) {
 	t.Helper()
-	return startHubWithMessageLog(t, adapter, nil)
+	return startHubWithMessageLog(t, s, adapter, nil)
 }
 
-func startHubWithMessageLog(t *testing.T, adapter adapters.Adapter, messageLog io.Writer) (hubURL string, s testStores) {
+func startHubWithMessageLog(t *testing.T, s testStores, adapter adapters.Adapter, messageLog io.Writer) (hubURL string) {
 	t.Helper()
-	s = newStores(t)
-	hub := httptest.NewServer(NewHandler(Options{
+	hubServer := httptest.NewServer(NewHandler(Options{
 		Credentials:    s.credentials,
 		Registry:       s.registry,
 		NewSyncAdapter: func() adapters.Adapter { return adapter },
 		SyncMessageLog: messageLog,
 	}))
-	t.Cleanup(hub.Close)
-	return hub.URL, s
+	t.Cleanup(hubServer.Close)
+	return hubServer.URL
 }
 
 func dialSync(ctx context.Context, hubURL, account, accessKey string) (net.Conn, error) {
@@ -71,6 +101,7 @@ func dialSync(ctx context.Context, hubURL, account, accessKey string) (net.Conn,
 		core.AccountHeader:     {account},
 		core.AccessKeyHeader:   {accessKey},
 		core.ClusterNameHeader: {"prod"},
+		core.VersionHeader:     {MinClientVersion},
 	}
 	url := "ws" + strings.TrimPrefix(hubURL, "http") + synchronizerPath
 	conn, _, _, err := ws.Dialer{Header: ws.HandshakeHeaderHTTP(headers)}.Dial(ctx, url)
@@ -88,54 +119,53 @@ func receive[T any](t *testing.T, ch <-chan T, what string) T {
 	}
 }
 
-// startMockClient connects the synchronizer's own client core, with its mock adapter, to the hub.
-func startMockClient(t *testing.T, hubURL string, s testStores) (context.Context, *adapters.MockAdapter) {
+// send writes a message of the sync protocol to the hub, as a member cluster does.
+func send(t *testing.T, conn net.Conn, message any) {
 	t.Helper()
-	ctx := context.WithValue(t.Context(), domain.ContextKeyClientIdentifier,
-		domain.ClientIdentifier{Account: s.account, Cluster: "prod"})
-	newConn := func() (net.Conn, error) { return dialSync(ctx, hubURL, s.account, s.accessKey) }
-	conn, err := newConn()
+	data, err := json.Marshal(message)
 	if err != nil {
 		t.Fatal(err)
 	}
-	clientAdapter := adapters.NewMockAdapter(true)
-	client, err := core.NewSynchronizerClient(ctx, []adapters.Adapter{clientAdapter}, conn, newConn)
-	if err != nil {
+	if err := wsutil.WriteClientBinary(conn, data); err != nil {
 		t.Fatal(err)
 	}
-	go func() { _ = client.Start(ctx) }()
-	t.Cleanup(func() { _ = client.Stop(ctx) })
-	return ctx, clientAdapter
 }
 
 var (
-	demoID     = domain.KindName{Kind: &domain.Kind{Version: "v1", Resource: "configmaps"}, Namespace: "default", Name: "demo"}
-	demoObject = []byte(`{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"demo","namespace":"default","resourceVersion":"1"},"data":{"k":"v1"}}`)
+	demoKind   = domain.Kind{Version: "v1", Resource: "configmaps"}
+	demoObject = `{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"demo","namespace":"default","resourceVersion":"1"},"data":{"k":"v1"}}`
 )
 
-func TestSyncObjectReachesTheAdapter(t *testing.T) {
-	serverAdapter := adapters.NewMockAdapter(false)
-	hubURL, s := startHub(t, serverAdapter)
-	ctx, clientAdapter := startMockClient(t, hubURL, s)
-	if err := clientAdapter.TestCallVerifyObject(ctx, demoID, demoObject); err != nil {
+func TestSyncObjectReachesTheIngester(t *testing.T) {
+	s := newStores(t)
+	adapter, ingester := hubAdapter(t, s)
+	conn, err := dialSync(t.Context(), startHub(t, s, adapter), s.account, s.accessKey)
+	if err != nil {
 		t.Fatal(err)
 	}
+	defer conn.Close()
+	event := domain.EventPutObject
+	send(t, conn, domain.PutObject{Event: &event, Kind: &demoKind, Namespace: "default", Name: "demo", Object: demoObject, MsgId: "1"})
 
+	key := hub.ObjectKey{
+		Cluster: hub.ClusterID(s.account), Kind: hub.Kind{Version: "v1", Resource: "configmaps"}, Namespace: "default", Name: "demo",
+	}
 	deadline := time.Now().Add(waitTimeout)
 	for {
-		if got, ok := serverAdapter.LoadResource(demoID.String()); ok && bytes.Equal(got, demoObject) {
+		if got, err := ingester.Get(t.Context(), key); err == nil && string(got) == demoObject {
 			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("the object did not reach the hub's adapter")
+			t.Fatal("the object did not reach the hub's ingester")
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
 }
 
 func TestSyncRejectsWrongCredentials(t *testing.T) {
-	hubURL, s := startHub(t, adapters.NewMockAdapter(false))
-	_, err := dialSync(t.Context(), hubURL, s.account, "wrong")
+	s := newStores(t)
+	adapter, _ := hubAdapter(t, s)
+	_, err := dialSync(t.Context(), startHub(t, s, adapter), s.account, "wrong")
 	var status ws.StatusError
 	if !errors.As(err, &status) || int(status) != http.StatusUnauthorized {
 		t.Errorf("dial error = %v, want status %d", err, http.StatusUnauthorized)
@@ -144,9 +174,9 @@ func TestSyncRejectsWrongCredentials(t *testing.T) {
 
 func TestSyncConnectionLifecycle(t *testing.T) {
 	t.Run("the adapter gets the identity and can close the connection", func(t *testing.T) {
-		adapter := newRecordingAdapter()
-		hubURL, s := startHub(t, adapter)
-		conn, err := dialSync(t.Context(), hubURL, s.account, s.accessKey)
+		s := newStores(t)
+		adapter := newRecordingAdapter(t, s)
+		conn, err := dialSync(t.Context(), startHub(t, s, adapter), s.account, s.accessKey)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -170,9 +200,9 @@ func TestSyncConnectionLifecycle(t *testing.T) {
 	})
 
 	t.Run("a client that leaves stops the adapter", func(t *testing.T) {
-		adapter := newRecordingAdapter()
-		hubURL, s := startHub(t, adapter)
-		conn, err := dialSync(t.Context(), hubURL, s.account, s.accessKey)
+		s := newStores(t)
+		adapter := newRecordingAdapter(t, s)
+		conn, err := dialSync(t.Context(), startHub(t, s, adapter), s.account, s.accessKey)
 		if err != nil {
 			t.Fatal(err)
 		}

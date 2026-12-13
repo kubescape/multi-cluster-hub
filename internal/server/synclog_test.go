@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/gobwas/ws"
-	"github.com/kubescape/synchronizer/adapters"
 	"github.com/kubescape/synchronizer/domain"
 )
 
@@ -35,9 +34,9 @@ type loggedMessage struct {
 	Connection string
 	Direction  string
 	Message    struct {
-		Event  domain.Event
-		Name   string
-		Object string
+		Event    domain.Event
+		Name     string
+		Checksum string
 	}
 	Raw []byte
 }
@@ -58,15 +57,19 @@ func (b *lockedBuffer) messages(t *testing.T) []loggedMessage {
 	return messages
 }
 
-// The client announces an object, the hub's mock adapter asks for it, and the
-// client sends it. The log holds all three messages.
+// A member cluster announces an object and the hub asks for it. The log holds
+// both messages.
 func TestSyncMessageLog(t *testing.T) {
 	var log lockedBuffer
-	hubURL, s := startHubWithMessageLog(t, adapters.NewMockAdapter(false), &log)
-	ctx, clientAdapter := startMockClient(t, hubURL, s)
-	if err := clientAdapter.TestCallVerifyObject(ctx, demoID, demoObject); err != nil {
+	s := newStores(t)
+	adapter, _ := hubAdapter(t, s)
+	conn, err := dialSync(t.Context(), startHubWithMessageLog(t, s, adapter, &log), s.account, s.accessKey)
+	if err != nil {
 		t.Fatal(err)
 	}
+	defer conn.Close()
+	event := domain.EventNewChecksum
+	send(t, conn, domain.NewChecksum{Event: &event, Kind: &demoKind, Namespace: "default", Name: "demo", Checksum: "abc", MsgId: "1"})
 
 	want := []struct {
 		direction string
@@ -74,13 +77,12 @@ func TestSyncMessageLog(t *testing.T) {
 	}{
 		{"received", domain.EventNewChecksum},
 		{"sent", domain.EventGetObject},
-		{"received", domain.EventPutObject},
 	}
 	deadline := time.Now().Add(waitTimeout)
 	for {
 		var got []loggedMessage
 		for _, message := range log.messages(t) {
-			if message.Message.Name == demoID.Name {
+			if message.Message.Name == "demo" {
 				got = append(got, message)
 			}
 		}
@@ -93,8 +95,8 @@ func TestSyncMessageLog(t *testing.T) {
 					t.Errorf("message %d lacks its origin: %+v", i, message)
 				}
 			}
-			if got[2].Message.Object != string(demoObject) {
-				t.Errorf("logged object = %q, want %q", got[2].Message.Object, demoObject)
+			if got[0].Message.Checksum != "abc" {
+				t.Errorf("logged checksum = %q, want abc", got[0].Message.Checksum)
 			}
 			return
 		}

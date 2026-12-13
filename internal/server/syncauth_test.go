@@ -55,6 +55,7 @@ func newStores(t *testing.T) testStores {
 
 func syncRequest(account, accessKey, cluster string) *http.Request {
 	r := httptest.NewRequest(http.MethodGet, synchronizerPath, nil)
+	r.Header.Set(core.VersionHeader, MinClientVersion)
 	for name, value := range map[string]string{
 		core.AccountHeader: account, core.AccessKeyHeader: accessKey, core.ClusterNameHeader: cluster,
 	} {
@@ -140,6 +141,45 @@ func TestSyncAuthAdmitsWithAnIdentity(t *testing.T) {
 	}
 }
 
+// A 424 makes the synchronizer client give up and ask for an update.
+func TestSyncAuthRejectsOldClients(t *testing.T) {
+	s := newStores(t)
+	tests := []struct {
+		version string
+		want    int
+	}{
+		{version: MinClientVersion, want: http.StatusOK},
+		{version: "v0.0.196", want: http.StatusOK},
+		{version: "v0.1.0", want: http.StatusOK},
+		{version: "v0.0.174", want: http.StatusFailedDependency},
+		{version: "v0.0.99", want: http.StatusFailedDependency},
+		{version: MinClientVersion + "-rc1", want: http.StatusFailedDependency},
+		{version: "0.0.196", want: http.StatusFailedDependency},
+		{version: "invalid", want: http.StatusFailedDependency},
+		{version: "", want: http.StatusFailedDependency},
+	}
+	for _, tt := range tests {
+		t.Run("version "+tt.version, func(t *testing.T) {
+			r := syncRequest(s.account, s.accessKey, "prod")
+			r.Header.Set(core.VersionHeader, tt.version)
+			rec := httptest.NewRecorder()
+			syncAuth(s.credentials, s.registry, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})).ServeHTTP(rec, r)
+			if rec.Code != tt.want {
+				t.Errorf("status = %d, want %d", rec.Code, tt.want)
+			}
+		})
+	}
+
+	// Wrong credentials come first: only a known cluster learns that it is too old.
+	r := syncRequest(s.account, "wrong", "prod")
+	r.Header.Set(core.VersionHeader, "v0.0.1")
+	rec := httptest.NewRecorder()
+	syncAuth(s.credentials, s.registry, http.NotFoundHandler()).ServeHTTP(rec, r)
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("old client with wrong credentials: status = %d, want %d", rec.Code, http.StatusUnauthorized)
+	}
+}
+
 // A 401 makes the synchronizer client give up, so a broken store must not look like one.
 func TestSyncAuthStoreFailureIsNotUnauthorized(t *testing.T) {
 	s := newStores(t)
@@ -153,10 +193,11 @@ func TestSyncAuthStoreFailureIsNotUnauthorized(t *testing.T) {
 
 func TestSyncRouteIsProtected(t *testing.T) {
 	s := newStores(t)
+	adapter, _ := hubAdapter(t, s)
 	handler := NewHandler(Options{
 		Credentials:    s.credentials,
 		Registry:       s.registry,
-		NewSyncAdapter: func() adapters.Adapter { return adapters.NewMockAdapter(false) },
+		NewSyncAdapter: func() adapters.Adapter { return adapter },
 	})
 
 	rec := httptest.NewRecorder()

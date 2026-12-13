@@ -12,11 +12,16 @@ import (
 	"github.com/kubescape/multi-cluster-hub/internal/hub"
 	"github.com/kubescape/synchronizer/core"
 	"github.com/kubescape/synchronizer/domain"
+	"github.com/kubescape/synchronizer/utils"
 )
+
+// MinClientVersion is the oldest synchronizer client the hub is tested with.
+const MinClientVersion = "v0.0.175"
 
 // syncAuth admits a member cluster to the sync endpoint and puts its identity,
 // with a new connection ID, in the request context for the synchronizer.
-// It answers 401 only for wrong credentials: a 401 makes the client give up.
+// It answers 401 only for wrong credentials and 424 only for a client that is
+// too old: both make the client give up.
 func syncAuth(credentials hub.CredentialStore, registry hub.Registry, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		account := r.Header.Get(core.AccountHeader)
@@ -39,6 +44,15 @@ func syncAuth(credentials hub.CredentialStore, registry hub.Registry, next http.
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
+		// A missing or malformed version compares as older than any version.
+		version := r.Header.Get(core.VersionHeader)
+		if !utils.GreaterOrEqualVersion(version, MinClientVersion) {
+			logger.L().Warning("sync connection rejected: the synchronizer is too old",
+				helpers.String("account", account), helpers.String("cluster", cluster),
+				helpers.String("version", version), helpers.String("oldest supported", MinClientVersion))
+			w.WriteHeader(http.StatusFailedDependency)
+			return
+		}
 
 		ctx := context.WithValue(r.Context(), domain.ContextKeyClientIdentifier, domain.ClientIdentifier{
 			Account:        account,
@@ -46,7 +60,7 @@ func syncAuth(credentials hub.CredentialStore, registry hub.Registry, next http.
 			ConnectionId:   uuid.NewString(),
 			ConnectionTime: time.Now(),
 			HelmVersion:    r.Header.Get(core.HelmVersionHeader),
-			SyncVersion:    r.Header.Get(core.VersionHeader),
+			SyncVersion:    version,
 			GitVersion:     r.Header.Get(core.GitVersionHeader),
 			CloudProvider:  r.Header.Get(core.CloudProviderHeader),
 			ClusterUID:     r.Header.Get(core.ClusterUIDHeader),

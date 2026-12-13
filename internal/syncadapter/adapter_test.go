@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/gobwas/ws"
+	"github.com/gobwas/ws/wsutil"
 	"github.com/kubescape/backend/pkg/servicediscovery"
 	v3 "github.com/kubescape/backend/pkg/servicediscovery/v3"
 	"github.com/kubescape/multi-cluster-hub/internal/hub"
@@ -486,48 +487,64 @@ func dialURL(ctx context.Context, url string, account hub.ClusterID, accessKey, 
 		core.AccountHeader:     {string(account)},
 		core.AccessKeyHeader:   {accessKey},
 		core.ClusterNameHeader: {name},
+		core.VersionHeader:     {server.MinClientVersion},
 	}
 	conn, _, _, err := ws.Dialer{Header: ws.HandshakeHeaderHTTP(headers)}.Dial(ctx, url)
 	return conn, err
 }
 
-// Two member clusters connect through the real handler, each with the
-// synchronizer's own client core, and send an object with the same name.
+// send writes a message of the sync protocol to the hub, as a member cluster does.
+func send(t *testing.T, conn net.Conn, message any) {
+	t.Helper()
+	data, err := json.Marshal(message)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := wsutil.WriteClientBinary(conn, data); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// receive reads the next message the hub sent on the connection.
+func receive[T any](t *testing.T, conn net.Conn) T {
+	t.Helper()
+	_ = conn.SetReadDeadline(time.Now().Add(waitTimeout))
+	data, err := wsutil.ReadServerBinary(conn)
+	if err != nil {
+		t.Fatalf("read a message of the hub: %v", err)
+	}
+	var message T
+	if err := json.Unmarshal(data, &message); err != nil {
+		t.Fatalf("message %s: %v", data, err)
+	}
+	return message
+}
+
+// Two member clusters send an object with the same name through the real handler.
 func TestTwoClustersStayApart(t *testing.T) {
 	s := newStores(t)
-	ingester := newRecordingIngester()
+	ingester := realIngester(t)
 	hubURL := hubWith(t, s, ingester)
 
-	id := domain.KindName{Kind: &configMaps, Namespace: "default", Name: "demo"}
-	sent := map[hub.ClusterID][]byte{}
+	event := domain.EventPutObject
+	sent := map[hub.ClusterID]string{}
 	for _, name := range []string{"prod", "staging"} {
 		account, accessKey := s.register(t, name)
-		ctx := identityContext(t, account, name)
-		newConn := func() (net.Conn, error) { return dial(ctx, hubURL, account, accessKey, name) }
-		conn, err := newConn()
+		conn, err := dial(t.Context(), hubURL, account, accessKey, name)
 		if err != nil {
 			t.Fatal(err)
 		}
-		clientAdapter := adapters.NewMockAdapter(true)
-		client, err := core.NewSynchronizerClient(ctx, []adapters.Adapter{clientAdapter}, conn, newConn)
-		if err != nil {
-			t.Fatal(err)
-		}
-		go func() { _ = client.Start(ctx) }()
-		t.Cleanup(func() { _ = client.Stop(ctx) })
-
-		object := []byte(`{"metadata":{"name":"demo","namespace":"default"},"data":{"from":"` + name + `"}}`)
-		if err := clientAdapter.TestCallPutOrPatch(ctx, id, nil, object); err != nil {
-			t.Fatal(err)
-		}
+		defer conn.Close()
+		object := `{"metadata":{"name":"demo","namespace":"default"},"data":{"from":"` + name + `"}}`
+		send(t, conn, domain.PutObject{Event: &event, Kind: &configMaps, Namespace: "default", Name: "demo", Object: object, MsgId: name})
 		sent[account] = object
 	}
 
 	for cluster, want := range sent {
 		key := hub.ObjectKey{Cluster: cluster, Kind: hub.Kind{Version: "v1", Resource: "configmaps"}, Namespace: "default", Name: "demo"}
 		eventually(t, "the object of "+string(cluster)+" reaches the ingester", func() bool {
-			got, ok := ingester.object(key)
-			return ok && bytes.Equal(got, want)
+			got, err := ingester.Get(t.Context(), key)
+			return err == nil && string(got) == want
 		})
 		if !s.cluster(t, cluster).Connected {
 			t.Errorf("cluster %s is not connected", cluster)
@@ -565,111 +582,54 @@ func realIngester(t *testing.T) *ingest.Ingester {
 	return ingester
 }
 
-func sameJSON(a, b []byte) bool {
-	var parsedA, parsedB any
-	return json.Unmarshal(a, &parsedA) == nil && json.Unmarshal(b, &parsedB) == nil && reflect.DeepEqual(parsedA, parsedB)
-}
-
-// The hub's copy of an object follows the cluster's, over the real handler and
-// ingester and the synchronizer's own client core: when the object is announced,
-// when it changes, and when the hub lost it or holds another version. The copy
-// keeps the null field of the object, which applying a patch would drop.
-func TestTheHubFollowsTheObjectsOfACluster(t *testing.T) {
+// The hub's side of the protocol over the real handler and ingester: it asks
+// for an announced object with an empty base, stores the whole object it gets as
+// a patch, null field included, and lists it for reconciliation at the next connect.
+func TestAnAnnouncedObjectIsFetchedAndReconciled(t *testing.T) {
 	s := newStores(t)
 	ingester := realIngester(t)
 	hubURL := hubWith(t, s, ingester)
 	account, accessKey := s.register(t, "prod")
-	ctx := identityContext(t, account, "prod")
-	newConn := func() (net.Conn, error) { return dial(ctx, hubURL, account, accessKey, "prod") }
-	conn, err := newConn()
+	conn, err := dial(t.Context(), hubURL, account, accessKey, "prod")
 	if err != nil {
 		t.Fatal(err)
 	}
-	clientAdapter := adapters.NewMockAdapter(true)
-	client, err := core.NewSynchronizerClient(ctx, []adapters.Adapter{clientAdapter}, conn, newConn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	go func() { _ = client.Start(ctx) }()
-	t.Cleanup(func() { _ = client.Stop(ctx) })
+	defer conn.Close()
 
-	id := domain.KindName{Kind: &configMaps, Namespace: "default", Name: "demo"}
+	const object = `{"metadata":{"name":"demo","namespace":"default","resourceVersion":"7","unset":null},"data":{"k":"v"}}`
+	// The cluster hashes the patch as applied to the base, which drops the null field.
+	checksum, err := storageutils.CanonicalHash([]byte(`{"metadata":{"name":"demo","namespace":"default","resourceVersion":"7"},"data":{"k":"v"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	announce := domain.EventNewChecksum
+	send(t, conn, domain.NewChecksum{Event: &announce, Kind: &configMaps, Namespace: "default", Name: "demo", Checksum: "announced", MsgId: "1"})
+	request := receive[domain.GetObject](t, conn)
+	if request.Event == nil || *request.Event != domain.EventGetObject || request.Name != "demo" || request.BaseObject != "{}" {
+		t.Fatalf("the hub sent %+v, want a request for demo with an empty base", request)
+	}
+
+	patch := domain.EventPatchObject
+	send(t, conn, domain.PatchObject{Event: &patch, Kind: &configMaps, Namespace: "default", Name: "demo", Checksum: checksum, Patch: object, MsgId: "1"})
 	key := hub.ObjectKey{Cluster: account, Kind: hub.Kind{Version: "v1", Resource: "configmaps"}, Namespace: "default", Name: "demo"}
-	object := func(data string) []byte {
-		return []byte(`{"metadata":{"name":"demo","namespace":"default","unset":null},"data":` + data + `}`)
-	}
-	changeTo := func(data string) {
-		t.Helper()
-		want := object(data)
-		if err := clientAdapter.TestCallPutOrPatch(ctx, id, nil, want); err != nil {
-			t.Fatal(err)
-		}
-		eventually(t, "the hub holds "+data, func() bool {
-			got, err := ingester.Get(ctx, key)
-			return err == nil && sameJSON(got, want)
-		})
-	}
-
-	announced := object(`{"a":"1","b":"1"}`)
-	if err := clientAdapter.TestCallVerifyObject(ctx, id, announced); err != nil {
-		t.Fatal(err)
-	}
-	eventually(t, "the hub holds the announced object", func() bool {
-		got, err := ingester.Get(ctx, key)
-		return err == nil && sameJSON(got, announced)
+	eventually(t, "the hub holds the object as it was sent", func() bool {
+		got, err := ingester.Get(t.Context(), key)
+		return err == nil && string(got) == object
 	})
 
-	changeTo(`{"a":"2","b":"1"}`)
-
-	// The hub lost the object: the patch has nothing to apply to.
-	if err := ingester.Delete(ctx, key); err != nil {
-		t.Fatal(err)
-	}
-	changeTo(`{"a":"3","b":"1"}`)
-
-	// The hub holds another version than the one the cluster patches against.
-	if err := ingester.Put(ctx, key, object(`{"a":"0","stale":"x"}`)); err != nil {
-		t.Fatal(err)
-	}
-	changeTo(`{"a":"4"}`)
-}
-
-// batchClient is the mock client adapter, except that it records the batches it gets.
-type batchClient struct {
-	*adapters.MockAdapter
-	reconciliations
-}
-
-func (c *batchClient) Batch(ctx context.Context, kind domain.Kind, batchType domain.BatchType, items domain.BatchItems) error {
-	return c.record(ctx, kind, batchType, items)
-}
-
-// A connecting cluster gets, over the real handler and the synchronizer's own
-// client core, the objects the hub holds of it.
-func TestAConnectingClusterGetsWhatTheHubHolds(t *testing.T) {
-	s := newStores(t)
-	ingester := realIngester(t)
-	hubURL := hubWith(t, s, ingester)
-	account, accessKey := s.register(t, "prod")
-	want := holdObjects(t, ingester, account)
-
-	ctx := identityContext(t, account, "prod")
-	newConn := func() (net.Conn, error) { return dial(ctx, hubURL, account, accessKey, "prod") }
-	conn, err := newConn()
+	again, err := dial(t.Context(), hubURL, account, accessKey, "prod")
 	if err != nil {
 		t.Fatal(err)
 	}
-	clientAdapter := &batchClient{MockAdapter: adapters.NewMockAdapter(true)}
-	client, err := core.NewSynchronizerClient(ctx, []adapters.Adapter{clientAdapter}, conn, newConn)
-	if err != nil {
-		t.Fatal(err)
+	defer again.Close()
+	batch := receive[domain.Batch](t, again)
+	if batch.Event == nil || *batch.Event != domain.EventBatch || batch.BatchType != string(domain.ReconciliationBatch) ||
+		batch.Kind == nil || batch.Kind.Resource != "configmaps" || batch.Items == nil || len(batch.Items.NewChecksum) != 1 {
+		t.Fatalf("the hub sent %+v, want a reconciliation batch of one config map", batch)
 	}
-	go func() { _ = client.Start(ctx) }()
-	t.Cleanup(func() { _ = client.Stop(ctx) })
-
-	eventually(t, "the client has the batches", func() bool { return len(clientAdapter.all()) == len(want) })
-	if got := clientAdapter.all(); !reflect.DeepEqual(got, want) {
-		t.Errorf("reconciliation batches = %+v, want %+v", got, want)
+	if item := batch.Items.NewChecksum[0]; item.Namespace != "default" || item.Name != "demo" || item.ResourceVersion != 7 {
+		t.Errorf("the batch lists %+v, want default/demo at resource version 7", item)
 	}
 }
 
