@@ -65,8 +65,9 @@ type ChecksumFunc func(object []byte) (string, error)
 type Ingester interface {
 	// Put stores a JSON object, replacing any previous version.
 	Put(ctx context.Context, key ObjectKey, object []byte) error
-	// Patch applies a JSON merge patch to the stored object. It returns ErrNotFound when there is
-	// none, and ErrChecksumMismatch, storing nothing, when the result does not hash to checksum.
+	// Patch applies a JSON merge patch to the stored object. A patch that hashes to checksum when
+	// applied to an empty object is the whole object: it is stored as it is and replaces the stored
+	// one. Patch returns ErrChecksumMismatch, storing nothing, when neither result hashes to checksum.
 	Patch(ctx context.Context, key ObjectKey, checksum string, patch []byte) error
 	// Delete removes the object. A missing object is not an error.
 	Delete(ctx context.Context, key ObjectKey) error

@@ -5,7 +5,9 @@ package e2e
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kubescape/multi-cluster-hub/internal/hub"
 	"github.com/kubescape/synchronizer/domain"
 )
 
@@ -26,6 +29,7 @@ const (
 
 // syncRecord is one line of the hub's debug log.
 type syncRecord struct {
+	Account    string
 	Connection string
 	Direction  string
 	Message    struct {
@@ -65,9 +69,9 @@ func (r syncRecord) asksFor(name string) bool {
 	return r.event("sent", domain.EventGetObject) && r.configMap(name)
 }
 
-// The real in-cluster synchronizer sends what the hub relies on: it announces
-// objects, answers the hub's requests for them, sends changes and deletions,
-// and keeps quiet after a reconnect.
+// The real in-cluster synchronizer sends what the hub relies on, and the hub's
+// copy follows the cluster: the client announces objects, answers the hub's
+// requests for them, sends changes and deletions, and keeps quiet after a reconnect.
 func TestRealClientFollowsTheContract(t *testing.T) {
 	logPath := *syncDebugLog
 	if logPath == "" {
@@ -85,8 +89,8 @@ func TestRealClientFollowsTheContract(t *testing.T) {
 	}
 	mustKubectl(t, "create", "configmap", "existing", "--namespace", probeNamespace, "--from-literal=key=1")
 
-	hub := startHub(t, logPath)
-	connectCluster(t, hub)
+	running := startHub(t, logPath)
+	connectCluster(t, running)
 	received := func(what string, match func(syncRecord) bool) syncRecord {
 		t.Helper()
 		deadline := time.Now().Add(messageTimeout)
@@ -109,52 +113,85 @@ func TestRealClientFollowsTheContract(t *testing.T) {
 	if announced.Message.Checksum == "" {
 		t.Error("the announcement has no checksum")
 	}
-	// The hub lacks the object and asks for it without a base object.
-	request := received("the hub's request for the announced object", func(r syncRecord) bool { return r.asksFor("existing") })
-	if request.Message.BaseObject != "" {
-		t.Errorf("the request carries the base object %q, want none", request.Message.BaseObject)
+	key := func(name string) hub.ObjectKey {
+		return hub.ObjectKey{
+			Cluster: hub.ClusterID(announced.Account), Kind: hub.Kind{Version: "v1", Resource: "configmaps"},
+			Namespace: probeNamespace, Name: name,
+		}
 	}
-	received("the announced object", func(r syncRecord) bool { return r.about(domain.EventPutObject, "existing") })
-
-	mustKubectl(t, "create", "configmap", "added", "--namespace", probeNamespace, "--from-literal=key=1")
-	received("the announcement of a new object", func(r syncRecord) bool { return r.about(domain.EventNewChecksum, "added") })
-
-	// The client never sent this object, so it answers the hub's request with the whole object.
-	put := received("the new object as a whole", func(r syncRecord) bool { return r.about(domain.EventPutObject, "added") })
-	var object struct {
+	type configMap struct {
 		Metadata map[string]any
 		Data     map[string]string
 	}
-	if err := json.Unmarshal([]byte(put.Message.Object), &object); err != nil {
-		t.Fatalf("the object is not JSON: %v", err)
+	// holds waits until the hub's copy of the config map has this data, or is gone when data is nil.
+	holds := func(name string, data map[string]string) {
+		t.Helper()
+		deadline := time.Now().Add(messageTimeout)
+		for {
+			var stored configMap
+			raw, err := running.object(t, key(name))
+			if err == nil {
+				err = json.Unmarshal(raw, &stored)
+			}
+			if (data == nil && errors.Is(err, hub.ErrNotFound)) || (data != nil && err == nil && maps.Equal(stored.Data, data)) {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("the hub's copy of %s is %s (%v), want the data %v\n%s", name, raw, err, data, summary(readSyncLog(t, logPath)))
+			}
+			time.Sleep(time.Second)
+		}
 	}
-	if object.Data["key"] != "1" {
-		t.Errorf("the object has key %q, want 1", object.Data["key"])
+
+	// The hub lacks the object and asks for all of it: as a patch against an empty object.
+	request := received("the hub's request for the announced object", func(r syncRecord) bool { return r.asksFor("existing") })
+	if request.Message.BaseObject != "{}" {
+		t.Errorf("the request carries the base object %q, want {}", request.Message.BaseObject)
+	}
+	whole := received("the announced object", func(r syncRecord) bool { return r.about(domain.EventPatchObject, "existing") })
+	var object configMap
+	if err := json.Unmarshal([]byte(whole.Message.Patch), &object); err != nil {
+		t.Fatalf("the patch is not JSON: %v", err)
+	}
+	if object.Data["key"] != "1" || object.Metadata["name"] != "existing" {
+		t.Errorf("the patch is %s, want the whole object", whole.Message.Patch)
 	}
 	if _, ok := object.Metadata["managedFields"]; ok {
 		t.Error("the object still has its managed fields")
 	}
+	holds("existing", map[string]string{"key": "1"})
 
-	// From now on the client sends changes as patches against the object it sent before.
+	mustKubectl(t, "create", "configmap", "added", "--namespace", probeNamespace, "--from-literal=key=1")
+	received("the announcement of a new object", func(r syncRecord) bool { return r.about(domain.EventNewChecksum, "added") })
+	holds("added", map[string]string{"key": "1"})
+
+	// The client sends a change as a patch against the object it sent before.
 	setKey("added", "2")
-	patch := received("a change as a patch", func(r syncRecord) bool { return r.about(domain.EventPatchObject, "added") })
-	if !strings.Contains(patch.Message.Patch, `"key":"2"`) || patch.Message.Checksum == "" {
-		t.Errorf("patch = %q with checksum %q, want the new key and a checksum", patch.Message.Patch, patch.Message.Checksum)
+	patch := received("a change as a patch", func(r syncRecord) bool {
+		return r.about(domain.EventPatchObject, "added") && strings.Contains(r.Message.Patch, `"key":"2"`)
+	})
+	if strings.Contains(patch.Message.Patch, `"name"`) || patch.Message.Checksum == "" {
+		t.Errorf("patch = %q with checksum %q, want only the change and a checksum", patch.Message.Patch, patch.Message.Checksum)
 	}
+	holds("added", map[string]string{"key": "2"})
 
 	mustKubectl(t, "delete", "configmap", "added", "--namespace", probeNamespace)
 	received("the deletion", func(r syncRecord) bool { return r.about(domain.EventObjectDeleted, "added") })
+	holds("added", nil)
 
-	hub.stop()
-	hub.start(t)
-	hub.waitConnected(t)
+	running.stop()
+	// The hub misses this change.
+	mustKubectl(t, "patch", "configmap", "existing", "--namespace", probeNamespace, "--type", "merge", "--patch", `{"data":{"missed":"x"}}`)
+	running.start(t)
+	running.waitConnected(t)
 	reconnected := received("a ping on a new connection", func(r syncRecord) bool {
 		return r.is(domain.EventPing) && r.Connection != announced.Connection
 	})
 	setKey("existing", "2")
 	received("a change after the reconnect", func(r syncRecord) bool {
-		return r.Connection == reconnected.Connection && (r.about(domain.EventPutObject, "existing") || r.about(domain.EventPatchObject, "existing"))
+		return r.Connection == reconnected.Connection && r.about(domain.EventPatchObject, "existing")
 	})
+	holds("existing", map[string]string{"key": "2", "missed": "x"})
 	time.Sleep(quietAfterReconnect)
 
 	records := readSyncLog(t, logPath)

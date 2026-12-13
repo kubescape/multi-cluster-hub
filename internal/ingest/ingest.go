@@ -47,7 +47,21 @@ func (g *Ingester) Put(ctx context.Context, key hub.ObjectKey, object []byte) er
 }
 
 func (g *Ingester) Patch(ctx context.Context, key hub.ObjectKey, checksum string, patch []byte) error {
+	// A patch against an empty object is the object itself. Applying it would drop its null fields.
+	applied, err := jsonpatch.MergePatch([]byte(`{}`), patch)
+	if err != nil {
+		return fmt.Errorf("apply patch: %w", err)
+	}
+	if alone, err := g.checksum(applied); err != nil {
+		return fmt.Errorf("hash object: %w", err)
+	} else if alone == checksum {
+		return g.Put(ctx, key, patch)
+	}
+
 	current, err := g.Get(ctx, key)
+	if errors.Is(err, hub.ErrNotFound) {
+		return hub.ErrChecksumMismatch
+	}
 	if err != nil {
 		return err
 	}

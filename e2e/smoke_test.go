@@ -15,7 +15,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kubescape/multi-cluster-hub/internal/hub"
+	"github.com/kubescape/multi-cluster-hub/internal/ingest"
+	"github.com/kubescape/multi-cluster-hub/internal/s3store"
 	"github.com/kubescape/multi-cluster-hub/internal/s3store/s3storetest"
+	"github.com/kubescape/multi-cluster-hub/internal/sqlstore"
+	storageutils "github.com/kubescape/storage/pkg/utils"
 )
 
 var (
@@ -88,8 +93,36 @@ type hubProcess struct {
 	binary           string
 	configPath       string
 	secretConfigPath string
+	databasePath     string
+	bucket           s3storetest.Bucket
 	output           *os.File
 	cmd              *exec.Cmd
+}
+
+// object returns the hub's copy of an object, read from the stores of the running hub.
+func (h *hubProcess) object(t *testing.T, key hub.ObjectKey) ([]byte, error) {
+	t.Helper()
+	db, err := sqlstore.OpenSQLite(h.databasePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	index, err := sqlstore.NewIndex(db, sqlstore.RowTables)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blobs, err := s3store.Open(t.Context(), s3store.Options{
+		Endpoint: h.bucket.Endpoint, Region: h.bucket.Region, Bucket: h.bucket.Name,
+		AccessKey: h.bucket.AccessKey, SecretKey: h.bucket.SecretKey,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ingester, err := ingest.New(blobs, index, storageutils.CanonicalHash, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ingester.Get(t.Context(), key)
 }
 
 // writeJSON writes a config file that only this user can read.
@@ -118,6 +151,7 @@ func startHub(t *testing.T, syncLog string) *hubProcess {
 		binary:           filepath.Join(dir, "multi-cluster-hub"),
 		configPath:       filepath.Join(dir, "config.json"),
 		secretConfigPath: filepath.Join(dir, "secret-config.json"),
+		databasePath:     filepath.Join(dir, "hub.db"),
 	}
 	if out, err := exec.Command("go", "build", "-o", hub.binary, "../cmd/multi-cluster-hub").CombinedOutput(); err != nil {
 		t.Fatalf("cannot build the hub: %v\n%s", err, out)
@@ -132,10 +166,11 @@ func startHub(t *testing.T, syncLog string) *hubProcess {
 	hub.url = "http://" + address
 
 	bucket := s3storetest.NewBucket(t)
+	hub.bucket = bucket
 	settings := map[string]any{
 		"listenAddress":   address,
 		"externalAddress": hub.url,
-		"databasePath":    filepath.Join(dir, "hub.db"),
+		"databasePath":    hub.databasePath,
 		"objectStore":     map[string]string{"endpoint": bucket.Endpoint, "region": bucket.Region, "bucket": bucket.Name},
 		"logLevel":        "info",
 		"loggerName":      "zap",

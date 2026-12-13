@@ -18,6 +18,10 @@ import (
 // touchInterval limits how often a busy connection updates the cluster's last-seen time.
 const touchInterval = 10 * time.Second
 
+// emptyObject is the base of every request for an object: the cluster then sends the whole
+// object. Without a base it may send a patch against a copy the hub does not have, or nothing.
+var emptyObject = []byte(`{}`)
+
 // Adapter turns the messages of one sync connection into Ingester calls and
 // reports the connection to the Registry.
 // The hub is read-only: it asks a member cluster for objects and never sends one.
@@ -118,26 +122,27 @@ func (a *Adapter) VerifyObject(ctx context.Context, id domain.KindName, checksum
 		return err
 	}
 	meta, err := a.ingester.Stat(ctx, key)
-	switch {
-	case errors.Is(err, hub.ErrNotFound):
-		return a.callbacks.GetObject(ctx, id, nil)
-	case err != nil:
-		return err
-	case meta.Checksum == checksum:
-		return nil
-	}
-	// The cluster answers with a patch against the base, so the base must be the hub's copy.
-	base, err := a.ingester.Get(ctx, key)
 	if err != nil && !errors.Is(err, hub.ErrNotFound) {
 		return err
 	}
-	return a.callbacks.GetObject(ctx, id, base)
+	if err == nil && meta.Checksum == checksum {
+		return nil
+	}
+	return a.callbacks.GetObject(ctx, id, emptyObject)
 }
 
-// PatchObject does not apply patches yet.
-func (a *Adapter) PatchObject(ctx context.Context, _ domain.KindName, _ string, _ []byte) error {
+// PatchObject applies a change, and asks for the object when the result is not what the cluster has.
+func (a *Adapter) PatchObject(ctx context.Context, id domain.KindName, checksum string, patch []byte) error {
 	a.heard(ctx)
-	return nil
+	key, err := a.key(id)
+	if err != nil {
+		return err
+	}
+	err = a.ingester.Patch(ctx, key, checksum, patch)
+	if errors.Is(err, hub.ErrChecksumMismatch) {
+		return a.callbacks.GetObject(ctx, id, emptyObject)
+	}
+	return err
 }
 
 func (a *Adapter) GetObject(context.Context, domain.KindName, []byte) error {

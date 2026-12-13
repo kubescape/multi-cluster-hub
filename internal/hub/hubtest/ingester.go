@@ -45,10 +45,39 @@ func Ingester(t *testing.T, newIngester func(t *testing.T) hub.Ingester) {
 		if _, err := ingester.Stat(ctx, k); !errors.Is(err, hub.ErrNotFound) {
 			t.Errorf("Stat() error = %v, want ErrNotFound", err)
 		}
-		if err := ingester.Patch(ctx, k, "sum", []byte(`{}`)); !errors.Is(err, hub.ErrNotFound) {
-			t.Errorf("Patch() error = %v, want ErrNotFound", err)
-		}
 		noError(t, ingester.Delete(ctx, k))
+	})
+
+	t.Run("patch with the whole object", func(t *testing.T) {
+		ingester, ctx := newIngester(t), t.Context()
+		k := key("a", pods, "default", "web")
+		// The checksum is that of the patch applied to an empty object, which drops the null field.
+		whole := []byte(`{"metadata":{"name":"web","resourceVersion":"1"},"data":{"k":"v1"},"unset":null}`)
+		checksum := mustChecksum(t, object("web", "1", "v1"))
+
+		if err := ingester.Patch(ctx, k, checksum, []byte(`{"data":{"k":"v1"}}`)); !errors.Is(err, hub.ErrChecksumMismatch) {
+			t.Errorf("Patch() of a missing object with a part of it error = %v, want ErrChecksumMismatch", err)
+		}
+		if _, err := ingester.Stat(ctx, k); !errors.Is(err, hub.ErrNotFound) {
+			t.Errorf("Stat() after a patch that did not match error = %v, want ErrNotFound", err)
+		}
+
+		for _, stored := range []string{"no object", "another object"} {
+			if stored == "another object" {
+				noError(t, ingester.Put(ctx, k, []byte(`{"metadata":{"name":"web","resourceVersion":"0"},"data":{"k":"v0","extra":"x"}}`)))
+			}
+			noError(t, ingester.Patch(ctx, k, checksum, whole))
+			got, err := ingester.Get(ctx, k)
+			noError(t, err)
+			if mustChecksum(t, got) != mustChecksum(t, whole) {
+				t.Errorf("Get() after a patch with the whole object over %s = %s, want %s", stored, got, whole)
+			}
+			stat, err := ingester.Stat(ctx, k)
+			noError(t, err)
+			if stat.Checksum != mustChecksum(t, whole) || stat.ResourceVersion != "1" {
+				t.Errorf("Stat() after a patch with the whole object over %s = %+v", stored, stat)
+			}
+		}
 	})
 
 	t.Run("patch", func(t *testing.T) {

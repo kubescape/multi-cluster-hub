@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -19,6 +20,9 @@ import (
 	"github.com/kubescape/backend/pkg/servicediscovery"
 	v3 "github.com/kubescape/backend/pkg/servicediscovery/v3"
 	"github.com/kubescape/multi-cluster-hub/internal/hub"
+	"github.com/kubescape/multi-cluster-hub/internal/ingest"
+	"github.com/kubescape/multi-cluster-hub/internal/s3store"
+	"github.com/kubescape/multi-cluster-hub/internal/s3store/s3storetest"
 	"github.com/kubescape/multi-cluster-hub/internal/server"
 	"github.com/kubescape/multi-cluster-hub/internal/sqlstore"
 	"github.com/kubescape/multi-cluster-hub/internal/syncadapter"
@@ -30,27 +34,32 @@ import (
 
 const waitTimeout = 5 * time.Second
 
-// recordingIngester records puts and deletes, and answers Stat and Get from the
-// puts. Any other call panics: the embedded interface is nil.
+// recordingIngester records puts, patches and deletes, and answers Stat from
+// the puts. Any other call panics: the embedded interface is nil.
 type recordingIngester struct {
 	hub.Ingester
-	mu      sync.Mutex
-	objects map[hub.ObjectKey][]byte
-	puts    map[hub.ObjectKey]int
-	deleted []hub.ObjectKey
-	statErr error
+	mu       sync.Mutex
+	objects  map[hub.ObjectKey][]byte
+	patches  []string
+	deleted  []hub.ObjectKey
+	statErr  error
+	patchErr error
 }
 
 func newRecordingIngester() *recordingIngester {
-	return &recordingIngester{objects: map[hub.ObjectKey][]byte{}, puts: map[hub.ObjectKey]int{}}
+	return &recordingIngester{objects: map[hub.ObjectKey][]byte{}}
 }
 
 func (g *recordingIngester) Put(_ context.Context, key hub.ObjectKey, object []byte) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.objects[key] = bytes.Clone(object)
-	g.puts[key]++
 	return nil
+}
+
+func (g *recordingIngester) Patch(_ context.Context, key hub.ObjectKey, checksum string, patch []byte) error {
+	g.patches = append(g.patches, key.Name+" "+checksum+" "+string(patch))
+	return g.patchErr
 }
 
 func (g *recordingIngester) Stat(_ context.Context, key hub.ObjectKey) (hub.ObjectMeta, error) {
@@ -65,18 +74,14 @@ func (g *recordingIngester) Stat(_ context.Context, key hub.ObjectKey) (hub.Obje
 	return hub.ObjectMeta{Key: key, Checksum: checksum}, err
 }
 
-func (g *recordingIngester) Get(_ context.Context, key hub.ObjectKey) ([]byte, error) {
-	object, ok := g.object(key)
-	if !ok {
-		return nil, hub.ErrNotFound
-	}
-	return object, nil
-}
+// requests records the objects an adapter asks its cluster for.
+type requests []struct{ name, base string }
 
-func (g *recordingIngester) putCount(key hub.ObjectKey) int {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	return g.puts[key]
+func (r *requests) callbacks() domain.Callbacks {
+	return domain.Callbacks{GetObject: func(_ context.Context, id domain.KindName, base []byte) error {
+		*r = append(*r, struct{ name, base string }{id.Name, string(base)})
+		return nil
+	}}
 }
 
 func (g *recordingIngester) Delete(_ context.Context, key hub.ObjectKey) error {
@@ -241,15 +246,8 @@ func TestAdapterRejects(t *testing.T) {
 func TestAdapterVerifiesAnnouncedChecksums(t *testing.T) {
 	ingester := newRecordingIngester()
 	adapter, ctx, cluster, _ := newAdapter(t, ingester)
-	type request struct {
-		name string
-		base string
-	}
-	var requests []request
-	adapter.RegisterCallbacks(ctx, domain.Callbacks{GetObject: func(_ context.Context, id domain.KindName, base []byte) error {
-		requests = append(requests, request{name: id.Name, base: string(base)})
-		return nil
-	}})
+	var asked requests
+	adapter.RegisterCallbacks(ctx, asked.callbacks())
 
 	const stored = `{"metadata":{"name":"held"},"data":{"key":"1"}}`
 	held := domain.KindName{Kind: &configMaps, Namespace: "default", Name: "held"}
@@ -266,25 +264,25 @@ func TestAdapterVerifiesAnnouncedChecksums(t *testing.T) {
 		name     string
 		id       domain.KindName
 		checksum string
-		want     []request
+		want     requests
 	}{
 		{name: "same checksum", id: held, checksum: same},
-		{name: "another checksum", id: held, checksum: "another", want: []request{{name: "held", base: stored}}},
-		{name: "object the hub lacks", id: domain.KindName{Kind: &configMaps, Namespace: "default", Name: "new"}, checksum: same, want: []request{{name: "new"}}},
+		{name: "another checksum", id: held, checksum: "another", want: requests{{"held", `{}`}}},
+		{name: "object the hub lacks", id: domain.KindName{Kind: &configMaps, Namespace: "default", Name: "new"}, checksum: same, want: requests{{"new", `{}`}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			requests = nil
+			asked = nil
 			if err := adapter.VerifyObject(ctx, tt.id, tt.checksum); err != nil {
 				t.Fatal(err)
 			}
-			if !slices.Equal(requests, tt.want) {
-				t.Errorf("object requests = %+v, want %+v", requests, tt.want)
+			if !slices.Equal(asked, tt.want) {
+				t.Errorf("object requests = %+v, want %+v", asked, tt.want)
 			}
 		})
 	}
 
-	requests = nil
+	asked = nil
 	ingester.statErr = errors.New("store failure")
 	if err := adapter.VerifyObject(ctx, held, "another"); !errors.Is(err, ingester.statErr) {
 		t.Errorf("VerifyObject() with a failing store = %v, want the store's error", err)
@@ -292,17 +290,42 @@ func TestAdapterVerifiesAnnouncedChecksums(t *testing.T) {
 	if err := adapter.VerifyObject(ctx, domain.KindName{Namespace: "default", Name: "held"}, same); err == nil {
 		t.Error("VerifyObject() without a kind succeeded")
 	}
-	if len(requests) != 0 {
-		t.Errorf("object requests after failures = %+v, want none", requests)
+	if len(asked) != 0 {
+		t.Errorf("object requests after failures = %+v, want none", asked)
 	}
 }
 
-func TestAdapterDoesNotApplyPatchesYet(t *testing.T) {
-	// Any ingester call but put, delete, stat and get would panic.
-	adapter, ctx, _, _ := newAdapter(t, newRecordingIngester())
-	id := domain.KindName{Kind: &configMaps, Namespace: "default", Name: "demo"}
-	if err := adapter.PatchObject(ctx, id, "abc", []byte(`{}`)); err != nil {
-		t.Errorf("PatchObject() = %v", err)
+func TestAdapterAppliesPatches(t *testing.T) {
+	failure := errors.New("store failure")
+	tests := []struct {
+		name     string
+		patchErr error
+		want     requests
+		wantErr  error
+	}{
+		{name: "patch that applies"},
+		{name: "result with another checksum", patchErr: hub.ErrChecksumMismatch, want: requests{{"demo", `{}`}}},
+		{name: "failing store", patchErr: failure, wantErr: failure},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ingester := newRecordingIngester()
+			ingester.patchErr = tt.patchErr
+			adapter, ctx, _, _ := newAdapter(t, ingester)
+			var asked requests
+			adapter.RegisterCallbacks(ctx, asked.callbacks())
+
+			id := domain.KindName{Kind: &configMaps, Namespace: "default", Name: "demo"}
+			if err := adapter.PatchObject(ctx, id, "sum", []byte(`{"data":{"key":"2"}}`)); !errors.Is(err, tt.wantErr) {
+				t.Errorf("PatchObject() = %v, want %v", err, tt.wantErr)
+			}
+			if want := []string{`demo sum {"data":{"key":"2"}}`}; !slices.Equal(ingester.patches, want) {
+				t.Errorf("patches = %q, want %q", ingester.patches, want)
+			}
+			if !slices.Equal(asked, tt.want) {
+				t.Errorf("object requests = %+v, want %+v", asked, tt.want)
+			}
+		})
 	}
 }
 
@@ -413,12 +436,48 @@ func TestTwoClustersStayApart(t *testing.T) {
 	}
 }
 
-// A member cluster announces objects by checksum. The hub asks for the ones it
-// lacks, over the real handler and the synchronizer's own client core, and does
-// not ask again for an object it holds.
-func TestAnnouncedObjectsAreFetchedOnce(t *testing.T) {
+// realIngester stores objects in a fresh SQLite file and in a bucket of the test store.
+func realIngester(t *testing.T) *ingest.Ingester {
+	t.Helper()
+	bucket := s3storetest.NewBucket(t)
+	blobs, err := s3store.Open(t.Context(), s3store.Options{
+		Endpoint: bucket.Endpoint, Region: bucket.Region, Bucket: bucket.Name,
+		AccessKey: bucket.AccessKey, SecretKey: bucket.SecretKey,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := sqlstore.OpenSQLite(filepath.Join(t.TempDir(), "objects.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	if err := sqlstore.Migrate(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	index, err := sqlstore.NewIndex(db, sqlstore.RowTables)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ingester, err := ingest.New(blobs, index, storageutils.CanonicalHash, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ingester
+}
+
+func sameJSON(a, b []byte) bool {
+	var parsedA, parsedB any
+	return json.Unmarshal(a, &parsedA) == nil && json.Unmarshal(b, &parsedB) == nil && reflect.DeepEqual(parsedA, parsedB)
+}
+
+// The hub's copy of an object follows the cluster's, over the real handler and
+// ingester and the synchronizer's own client core: when the object is announced,
+// when it changes, and when the hub lost it or holds another version. The copy
+// keeps the null field of the object, which applying a patch would drop.
+func TestTheHubFollowsTheObjectsOfACluster(t *testing.T) {
 	s := newStores(t)
-	ingester := newRecordingIngester()
+	ingester := realIngester(t)
 	hubURL := hubWith(t, s, ingester)
 	account, accessKey := s.register(t, "prod")
 	ctx := identityContext(t, account, "prod")
@@ -435,29 +494,45 @@ func TestAnnouncedObjectsAreFetchedOnce(t *testing.T) {
 	go func() { _ = client.Start(ctx) }()
 	t.Cleanup(func() { _ = client.Stop(ctx) })
 
-	announce := func(name string) hub.ObjectKey {
+	id := domain.KindName{Kind: &configMaps, Namespace: "default", Name: "demo"}
+	key := hub.ObjectKey{Cluster: account, Kind: hub.Kind{Version: "v1", Resource: "configmaps"}, Namespace: "default", Name: "demo"}
+	object := func(data string) []byte {
+		return []byte(`{"metadata":{"name":"demo","namespace":"default","unset":null},"data":` + data + `}`)
+	}
+	changeTo := func(data string) {
 		t.Helper()
-		id := domain.KindName{Kind: &configMaps, Namespace: "default", Name: name}
-		object := []byte(`{"metadata":{"name":"` + name + `","namespace":"default"}}`)
-		if err := clientAdapter.TestCallVerifyObject(ctx, id, object); err != nil {
+		want := object(data)
+		if err := clientAdapter.TestCallPutOrPatch(ctx, id, nil, want); err != nil {
 			t.Fatal(err)
 		}
-		return hub.ObjectKey{Cluster: account, Kind: hub.Kind{Version: "v1", Resource: "configmaps"}, Namespace: "default", Name: name}
-	}
-	fetched := func(key hub.ObjectKey) {
-		t.Helper()
-		eventually(t, key.Name+" reaches the ingester", func() bool { return ingester.putCount(key) > 0 })
+		eventually(t, "the hub holds "+data, func() bool {
+			got, err := ingester.Get(ctx, key)
+			return err == nil && sameJSON(got, want)
+		})
 	}
 
-	first := announce("first")
-	fetched(first)
-	announce("first")
-	// The hub handles the messages of a connection in order: once the second
-	// object is there, the repeated announcement has been handled too.
-	fetched(announce("second"))
-	if got := ingester.putCount(first); got != 1 {
-		t.Errorf("the hub received the first object %d times, want once", got)
+	announced := object(`{"a":"1","b":"1"}`)
+	if err := clientAdapter.TestCallVerifyObject(ctx, id, announced); err != nil {
+		t.Fatal(err)
 	}
+	eventually(t, "the hub holds the announced object", func() bool {
+		got, err := ingester.Get(ctx, key)
+		return err == nil && sameJSON(got, announced)
+	})
+
+	changeTo(`{"a":"2","b":"1"}`)
+
+	// The hub lost the object: the patch has nothing to apply to.
+	if err := ingester.Delete(ctx, key); err != nil {
+		t.Fatal(err)
+	}
+	changeTo(`{"a":"3","b":"1"}`)
+
+	// The hub holds another version than the one the cluster patches against.
+	if err := ingester.Put(ctx, key, object(`{"a":"0","stale":"x"}`)); err != nil {
+		t.Fatal(err)
+	}
+	changeTo(`{"a":"4"}`)
 }
 
 func TestANewerConnectionReplacesTheOlder(t *testing.T) {
