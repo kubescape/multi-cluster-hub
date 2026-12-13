@@ -765,13 +765,14 @@ func TestAnAddedClusterConnects(t *testing.T) {
 // synchronizer with the discovery client it really uses, and connects.
 func TestHubBehindAPathPrefix(t *testing.T) {
 	s := newStores(t)
+	newAdapter := func() adapters.Adapter {
+		return syncadapter.New(newRecordingIngester(), s.registry, syncadapter.Options{})
+	}
 	hubHandler := server.NewHandler(server.Options{
 		Settings:       s.settings,
 		Credentials:    s.credentials,
 		Registry:       s.registry,
-		NewSyncAdapter: func() adapters.Adapter {
-			return syncadapter.New(newRecordingIngester(), s.registry, syncadapter.Options{})
-		},
+		NewSyncAdapter: newAdapter,
 	})
 	gatewayRoutes := http.NewServeMux()
 	gatewayRoutes.Handle("/ks-multi-hub/", http.StripPrefix("/ks-multi-hub", hubHandler))
