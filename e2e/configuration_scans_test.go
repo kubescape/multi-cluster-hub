@@ -5,8 +5,12 @@ package e2e
 import (
 	"encoding/json"
 	"os/exec"
+	"reflect"
 	"testing"
 	"time"
+
+	"github.com/kubescape/multi-cluster-hub/internal/extract"
+	"github.com/kubescape/multi-cluster-hub/internal/hub"
 )
 
 const (
@@ -43,7 +47,68 @@ func TestConfigurationScanSummariesReachTheHub(t *testing.T) {
 		if err == nil {
 			for _, item := range summaries.Items {
 				if item.Namespace == configScanNamespace && item.Name == "deployment-scanned" {
-					checkConfigurationSummary(t, running.url, item.Namespace, item.Name)
+					labels, severities, controls := checkConfigurationSummary(t, running.url, item.Namespace, item.Name)
+					var clusters struct{ Items []struct{ ID, Name string } }
+					if err := getJSON(running.url+"/api/v1/clusters", &clusters); err != nil {
+						t.Fatal(err)
+					}
+					if len(clusters.Items) != 1 {
+						t.Fatalf("the hub has %d clusters, want one", len(clusters.Items))
+					}
+					key := hub.ObjectKey{
+						Cluster: hub.ClusterID(clusters.Items[0].ID), Kind: extract.ConfigurationScanSummary{}.Kind(),
+						Namespace: item.Namespace, Name: item.Name,
+					}
+					index := running.index(t)
+					summaryRows, err := index.Rows(t.Context(), key.Cluster, "config_scan_summaries")
+					if err != nil {
+						t.Fatal(err)
+					}
+					wantSummary := map[string]any{
+						"workload_api_group":   labels["kubescape.io/workload-api-group"],
+						"workload_api_version": labels["kubescape.io/workload-api-version"],
+						"workload_namespace":   labels["kubescape.io/workload-namespace"],
+						"workload_kind":        labels["kubescape.io/workload-kind"],
+						"workload_name":        labels["kubescape.io/workload-name"],
+					}
+					for _, severity := range []string{"critical", "high", "medium", "low", "unknown"} {
+						wantSummary[severity] = severities[severity]
+					}
+					foundSummary := false
+					for _, row := range summaryRows {
+						if row.Key == key {
+							foundSummary = true
+							if !reflect.DeepEqual(row.Values, wantSummary) {
+								t.Errorf("indexed summary row = %v, want %v", row.Values, wantSummary)
+							}
+						}
+					}
+					if !foundSummary {
+						t.Fatalf("the index has no summary row for %s/%s", item.Namespace, item.Name)
+					}
+
+					controlRows, err := index.Rows(t.Context(), key.Cluster, "config_scan_controls")
+					if err != nil {
+						t.Fatal(err)
+					}
+					remainingControls := make(map[string]bool, len(controls))
+					for controlID := range controls {
+						remainingControls[controlID] = true
+					}
+					for _, row := range controlRows {
+						if row.Key != key {
+							continue
+						}
+						controlID, ok := row.Values["control_id"].(string)
+						if !ok || !remainingControls[controlID] {
+							t.Errorf("unexpected indexed control row: %v", row)
+							continue
+						}
+						delete(remainingControls, controlID)
+					}
+					if len(remainingControls) != 0 {
+						t.Errorf("the index is missing control rows for %v", remainingControls)
+					}
 					return
 				}
 			}
@@ -64,7 +129,7 @@ type summaryItem struct {
 	Name      string
 }
 
-func checkConfigurationSummary(t *testing.T, hubURL, objectNamespace, name string) {
+func checkConfigurationSummary(t *testing.T, hubURL, objectNamespace, name string) (map[string]string, map[string]int64, map[string]json.RawMessage) {
 	t.Helper()
 	path := configScanSummaries + "/" + name
 	if objectNamespace != "" {
@@ -76,7 +141,8 @@ func checkConfigurationSummary(t *testing.T, hubURL, objectNamespace, name strin
 			Labels map[string]string
 		}
 		Spec struct {
-			Controls map[string]json.RawMessage
+			Controls   map[string]json.RawMessage
+			Severities map[string]int64
 		}
 	}
 	if err := getJSON(hubURL+path, &object); err != nil {
@@ -94,4 +160,5 @@ func checkConfigurationSummary(t *testing.T, hubURL, objectNamespace, name strin
 	}
 	t.Logf("the hub returned configuration summary %s/%s with %d control statuses via %s",
 		objectNamespace, name, len(object.Spec.Controls), path)
+	return object.Metadata.Labels, object.Spec.Severities, object.Spec.Controls
 }

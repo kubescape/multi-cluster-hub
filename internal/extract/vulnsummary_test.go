@@ -151,4 +151,7 @@ func TestAllHasOneExtractorPerKind(t *testing.T) {
 	if !seen[extract.VulnerabilitySummary{}.Kind()] {
 		t.Error("All() lacks the extractor of the vulnerability summaries")
 	}
+	if !seen[extract.ConfigurationScanSummary{}.Kind()] {
+		t.Error("All() lacks the extractor of the configuration scan summaries")
+	}
 }

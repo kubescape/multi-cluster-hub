@@ -21,7 +21,7 @@ const (
 
 // All returns the extractors of the hub, one per kind.
 func All() []hub.Extractor {
-	return []hub.Extractor{VulnerabilitySummary{}}
+	return []hub.Extractor{VulnerabilitySummary{}, ConfigurationScanSummary{}}
 }
 
 // VulnerabilitySummary derives one vuln_summaries row from a VulnerabilityManifestSummary:

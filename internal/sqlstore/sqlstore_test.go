@@ -93,8 +93,9 @@ func TestPerKindTablesAcceptRows(t *testing.T) {
 			low_all, low_relevant, negligible_all, negligible_relevant, unknown_all, unknown_relevant)
 			VALUES (` + key + `, 'default', 'Deployment', 'web', 'nginx', 'nginx:1.25', 'kubescape', 'nginx-1.25', '', '', 1, 0, 2, 1, 3, 0, 4, 0, 5, 0, 6, 0)`,
 		"config_scan_summaries": `INSERT INTO config_scan_summaries (` + keyColumns + `,
-			workload_api_group, workload_api_version, workload_kind, workload_name, critical, high, medium, low, unknown)
-			VALUES (` + key + `, 'apps', 'v1', 'Deployment', 'web', 0, 3, 11, 2, 0)`,
+			workload_api_group, workload_api_version, workload_namespace, workload_kind, workload_name,
+			critical, high, medium, low, unknown)
+			VALUES (` + key + `, 'apps', 'v1', 'default', 'Deployment', 'web', 0, 3, 11, 2, 0)`,
 		"config_scan_controls": `INSERT INTO config_scan_controls (` + keyColumns + `,
 			control_id, severity, score_factor, status, sub_status, info)
 			VALUES (` + key + `, 'C-0004', 'High', 8, 'passed', '', '')`,

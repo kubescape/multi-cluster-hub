@@ -114,7 +114,8 @@ func TestIndexKeepsSeveralRowsOfAnObject(t *testing.T) {
 	index, db := newIndex(t)
 	ctx := t.Context()
 	summary := hub.Row{Table: "config_scan_summaries", Values: map[string]any{
-		"workload_api_group": "apps", "workload_api_version": "v1", "workload_kind": "Deployment", "workload_name": "web",
+		"workload_api_group": "apps", "workload_api_version": "v1", "workload_namespace": "default",
+		"workload_kind": "Deployment", "workload_name": "web",
 		"critical": int64(0), "high": int64(2), "medium": int64(0), "low": int64(0), "unknown": int64(0),
 	}}
 	rows := []hub.Row{summary, control("C-0004", 8), control("C-0017", 6)}

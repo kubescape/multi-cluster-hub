@@ -83,6 +83,7 @@ CREATE TABLE config_scan_summaries (
     name                 TEXT NOT NULL,
     workload_api_group   TEXT NOT NULL,
     workload_api_version TEXT NOT NULL,
+    workload_namespace   TEXT NOT NULL,
     workload_kind        TEXT NOT NULL,
     workload_name        TEXT NOT NULL,
     critical             BIGINT NOT NULL,
