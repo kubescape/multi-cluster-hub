@@ -81,7 +81,7 @@ func TestAddCluster(t *testing.T) {
 		"  --set server=hub.example.com \\\n" +
 		"  --set account=" + added.Credentials.Account + " \\\n" +
 		"  --set accessKey=" + added.Credentials.AccessKey + " \\\n" +
-		"  --set capabilities.syncVulnerabilities=enable"
+		"  --set capabilities.syncVulnerabilities=enable --set synchronizer.readOnlyRBAC=true"
 	if added.HelmCommand != want {
 		t.Errorf("helm command:\n%s\nwant:\n%s", added.HelmCommand, want)
 	}
