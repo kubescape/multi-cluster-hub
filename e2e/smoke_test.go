@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -29,7 +30,10 @@ var (
 	hubHost        = flag.String("hub-host", "", "local address the cluster reaches this machine at (default: the address this machine uses towards other hosts)")
 	connectTimeout = flag.Duration("connect-timeout", 6*time.Minute, "how long the member cluster may take to connect")
 	syncDebugLog   = flag.String("sync-debug-log", "", "file the hub appends every sync message to (default: the debug mode is off)")
+	kubescapeImage = flag.String("kubescape-image", "", "patched Kubescape image reference for configuration-scan e2e tests")
 )
+
+var kubescapeImageReference = regexp.MustCompile(`^[A-Za-z0-9._:/-]+$`)
 
 const (
 	clusterName = "e2e"
@@ -49,6 +53,10 @@ func TestMemberClusterConnects(t *testing.T) {
 // until the hub shows the cluster as Connected. The end of the test uninstalls it
 // and removes what Helm leaves behind: the namespace it created and the chart's CRDs.
 func connectCluster(t *testing.T, hub *hubProcess) {
+	connectClusterWithKubescapeImage(t, hub, "")
+}
+
+func connectClusterWithKubescapeImage(t *testing.T, hub *hubProcess, image string) {
 	t.Helper()
 	for _, tool := range []string{"helm", "kubectl"} {
 		if _, err := exec.LookPath(tool); err != nil {
@@ -67,6 +75,14 @@ func connectCluster(t *testing.T, hub *hubProcess) {
 	}
 
 	command := localChart(t, addCluster(t, hub.url), chartPath)
+	if image != "" {
+		colon := strings.LastIndex(image, ":")
+		if colon <= 0 || colon == len(image)-1 || !kubescapeImageReference.MatchString(image) {
+			t.Fatalf("invalid -kubescape-image %q: use a repository:tag reference without spaces or commas", image)
+		}
+		repository, tag := image[:colon], image[colon+1:]
+		command += " --set-string kubescape.image.repository=" + repository + " --set-string kubescape.image.tag=" + tag
+	}
 	hadNamespace := exec.Command("kubectl", "get", "namespace", namespace).Run() == nil
 	crdsBefore := chartCRDs(t)
 	t.Cleanup(func() {
