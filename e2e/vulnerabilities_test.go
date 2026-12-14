@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"net/http"
 	"os/exec"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -212,5 +214,27 @@ func TestVulnerabilityResultsReachTheHub(t *testing.T) {
 		!slices.Equal(options.Kinds, []string{"deployment"}) || !slices.Equal(options.Workloads, []string{"scanned"}) ||
 		!slices.Equal(options.Containers, []string{"alpine"}) {
 		t.Errorf("GET %s returns %+v, want the cluster, the namespace and the scanned workload's kind, name and container", path, options)
+	}
+
+	// The metrics repeat the cluster's state and its totals.
+	response, err := http.Get(running.url + "/metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	scrape, err := io.ReadAll(response.Body)
+	if err != nil || response.StatusCode != http.StatusOK {
+		t.Fatalf("GET /metrics: status %d, %v", response.StatusCode, err)
+	}
+	for _, series := range []string{
+		fmt.Sprintf(`kubescape_hub_cluster_connected{cluster=%q} 1`, clusterName),
+		fmt.Sprintf(`kubescape_hub_vulnerabilities{cluster=%q,severity="high"} %d`, clusterName, totals.Items[0].High["all"]),
+		fmt.Sprintf(`kubescape_hub_relevant_vulnerabilities{cluster=%q,severity="medium"} %d`, clusterName, totals.Items[0].Medium["relevant"]),
+		fmt.Sprintf(`kubescape_hub_cluster_last_seen_timestamp_seconds{cluster=%q} `, clusterName),
+		fmt.Sprintf(`kubescape_hub_cluster_data_timestamp_seconds{cluster=%q} `, clusterName),
+	} {
+		if !strings.Contains(string(scrape), series) {
+			t.Errorf("GET /metrics lacks %s:\n%s", series, scrape)
+		}
 	}
 }
