@@ -213,7 +213,7 @@ function showClusters(clusters) {
         : "<td>—</td>") +
       "<td>" + c.objectCount.toLocaleString() + "</td>" +
       kindsCell(c, index) +
-      '<td><button class="btn-link" disabled title="Not available yet">Remove</button></td>' +
+      '<td><button class="btn-link" data-remove-of="' + index + '">Remove</button></td>' +
       "</tr>";
   }).join("");
 
@@ -228,6 +228,11 @@ function showClusters(clusters) {
       openObjectsDialog(clusters[btn.getAttribute("data-objects-of")]);
     });
   });
+  $all("#clusters-table-wrap [data-remove-of]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      openRemoveDialog(clusters[btn.getAttribute("data-remove-of")]);
+    });
+  });
 }
 
 function kindName(k) { return k.resource + (k.group ? "." + k.group : ""); }
@@ -240,6 +245,39 @@ function kindsCell(cluster, index) {
   var list = kinds.map(function (k) { return kindName(k) + ": " + k.objects.toLocaleString(); }).join("\n");
   return '<td class="kinds" title="' + esc(list) + '"><button class="btn-link plain" data-objects-of="' + index + '">' +
     kinds.length + (kinds.length === 1 ? " kind" : " kinds") + "</button></td>";
+}
+
+/* ---- Remove cluster dialog ---- */
+
+var removeClusterName = "";
+
+function openRemoveDialog(cluster) {
+  removeClusterName = cluster.name;
+  $("#remove-cluster-name").textContent = cluster.name;
+  $("#remove-purge").checked = false;
+  showError("#remove-error", "");
+  $("#modal-remove").classList.remove("hidden");
+}
+
+function wireRemoveDialog() {
+  $("#remove-confirm").addEventListener("click", function () {
+    var btn = this;
+    btn.disabled = true;
+    showError("#remove-error", "");
+    if (!$("#remove-purge").checked) {
+      showError("#remove-error", "Select purge to remove this cluster.");
+      btn.disabled = false;
+      return;
+    }
+    request("DELETE", "api/v1/clusters/" + encodeURIComponent(removeClusterName) + "?purge=true").then(function () {
+      $("#modal-remove").classList.add("hidden");
+      renderClusters();
+    }).catch(function (err) {
+      showError("#remove-error", err.message);
+    }).then(function () {
+      btn.disabled = false;
+    });
+  });
 }
 
 /* ---- Add cluster dialog ---- */
@@ -762,6 +800,7 @@ function wireSettings() {
 document.addEventListener("DOMContentLoaded", function () {
   wireModals();
   wireAddDialog();
+  wireRemoveDialog();
   wireRawDialog();
   wireVulnFilters();
   wireComplianceFilters();

@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kubescape/multi-cluster-hub/internal/clusters"
 	"github.com/kubescape/multi-cluster-hub/internal/hub"
 	"github.com/kubescape/multi-cluster-hub/internal/ingest"
 )
@@ -24,7 +26,7 @@ func (s testStores) handler() http.Handler {
 func (s testStores) objectsHandler(t *testing.T) (http.Handler, *ingest.Ingester) {
 	t.Helper()
 	ingester := hubIngester(t, s)
-	return NewHandler(Options{Settings: s.settings, Credentials: s.credentials, Registry: s.registry, Objects: ingester}), ingester
+	return NewHandler(Options{Settings: s.settings, Credentials: s.credentials, Registry: s.registry, Objects: ingester, Ingester: ingester}), ingester
 }
 
 // put stores an object of the cluster "prod".
@@ -193,6 +195,34 @@ func TestListClustersWhenThereAreNone(t *testing.T) {
 	}
 }
 
+func TestRemoveCluster(t *testing.T) {
+	s := newStores(t)
+	handler, ingester := s.objectsHandler(t)
+	key := s.put(t, ingester, configMaps, "default", "kept", `{"metadata":{"name":"kept"}}`)
+
+	if rec := call(handler, http.MethodDelete, "/api/v1/clusters/prod", ""); rec.Code != http.StatusBadRequest {
+		t.Errorf("purge=false status = %d, want 400; body %s", rec.Code, rec.Body)
+	}
+	if rec := call(handler, http.MethodDelete, "/api/v1/clusters/prod?purge=false", ""); rec.Code != http.StatusBadRequest {
+		t.Errorf("explicit purge=false status = %d, want 400; body %s", rec.Code, rec.Body)
+	}
+	if rec := call(handler, http.MethodDelete, "/api/v1/clusters/missing?purge=true", ""); rec.Code != http.StatusNotFound {
+		t.Errorf("missing status = %d, want 404; body %s", rec.Code, rec.Body)
+	}
+	if rec := call(handler, http.MethodDelete, "/api/v1/clusters/prod?purge=true", ""); rec.Code != http.StatusNoContent {
+		t.Fatalf("purge=true status = %d, want 204; body %s", rec.Code, rec.Body)
+	}
+	if _, err := s.registry.Get(t.Context(), hub.ClusterID(s.account)); !errors.Is(err, hub.ErrNotFound) {
+		t.Errorf("registry Get() error = %v, want ErrNotFound", err)
+	}
+	if err := s.credentials.Verify(t.Context(), hub.ClusterID(s.account), s.accessKey); !errors.Is(err, hub.ErrUnauthorized) {
+		t.Errorf("credential Verify() error = %v, want ErrUnauthorized", err)
+	}
+	if _, err := ingester.Get(t.Context(), key); !errors.Is(err, hub.ErrNotFound) {
+		t.Errorf("object Get() error = %v, want ErrNotFound", err)
+	}
+}
+
 func TestHelmCommandServerValue(t *testing.T) {
 	tests := []struct {
 		externalAddress string
@@ -211,7 +241,7 @@ func TestHelmCommandServerValue(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			command := helmCommand(u, hub.Cluster{ID: "id", Name: "prod"}, "key")
+			command := clusters.HelmCommand(u, hub.Cluster{ID: "id", Name: "prod"}, "key")
 			if !strings.Contains(command, "\n  "+tt.want+"\n") {
 				t.Errorf("command:\n%s\nwant a line %q", command, tt.want)
 			}

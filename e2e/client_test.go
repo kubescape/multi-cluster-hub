@@ -108,6 +108,7 @@ func startLocalHubWithPasses(t *testing.T, interval, grace time.Duration) *local
 		Credentials:     local.credentials,
 		Registry:        registry,
 		Objects:         ingester,
+		Ingester:        ingester,
 		Compliance:      compliance,
 		Vulnerabilities: vulnerabilities,
 		Workloads:       workloads,
@@ -492,4 +493,61 @@ func TestTwoClientsStayApart(t *testing.T) {
 	}
 	west.holds(t, "shared", map[string]string{"key": "1"})
 	east.holds(t, "shared", nil)
+}
+
+func TestRemoveClusterWithTheRealClient(t *testing.T) {
+	namespace := newNamespace(t, "hub-e2e-remove")
+	createConfigMap(t, namespace, "remove-me")
+	cluster := startLocalHub(t).addCluster(t, "remove-e2e", namespace)
+	client := cluster.startClient(t)
+	cluster.holds(t, "remove-me", map[string]string{"key": "1"})
+
+	request, err := http.NewRequest(http.MethodDelete, cluster.local.url+"/api/v1/clusters/remove-e2e?purge=true", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusNoContent {
+		t.Fatalf("DELETE remove cluster = %d, want 204", response.StatusCode)
+	}
+
+	if _, err := cluster.local.registry.Get(t.Context(), cluster.id); !errors.Is(err, hub.ErrNotFound) {
+		t.Errorf("registry Get() error = %v, want ErrNotFound", err)
+	}
+	if err := cluster.local.credentials.Verify(t.Context(), cluster.id, cluster.accessKey); !errors.Is(err, hub.ErrUnauthorized) {
+		t.Errorf("credential Verify() error = %v, want ErrUnauthorized", err)
+	}
+	if _, err := cluster.local.ingester.Get(t.Context(), cluster.key("remove-me")); !errors.Is(err, hub.ErrNotFound) {
+		t.Errorf("object Get() error = %v, want ErrNotFound", err)
+	}
+	if blobs, err := cluster.local.blobs.List(t.Context(), cluster.id); err != nil || len(blobs) != 0 {
+		t.Fatalf("cluster blobs = %v (%v), want none", blobs, err)
+	}
+
+	client.mu.Lock()
+	conn := client.conn
+	client.mu.Unlock()
+	if conn != nil {
+		_ = conn.SetReadDeadline(time.Now().Add(messageTimeout))
+		one := make([]byte, 1)
+		if _, err := conn.Read(one); err == nil {
+			t.Errorf("the removed cluster connection is still readable")
+		}
+	}
+
+	headers := http.Header{
+		core.AccountHeader:     {string(cluster.id)},
+		core.AccessKeyHeader:   {cluster.accessKey},
+		core.ClusterNameHeader: {cluster.name},
+		core.VersionHeader:     {clientVersion(t)},
+	}
+	_, _, _, err = ws.Dialer{Header: ws.HandshakeHeaderHTTP(headers)}.Dial(t.Context(),
+		"ws"+strings.TrimPrefix(cluster.local.url, "http")+"/synchronizer")
+	if err == nil {
+		t.Fatal("the removed member cluster reconnected")
+	}
 }

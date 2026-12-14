@@ -27,6 +27,7 @@ type Options struct {
 	Credentials     hub.CredentialStore
 	Registry        hub.Registry
 	Objects         Objects
+	Ingester        hub.Ingester
 	Compliance      *views.Compliance
 	Vulnerabilities *views.Vulnerabilities
 	Workloads       *views.Workloads
@@ -52,6 +53,7 @@ func NewHandler(opts Options) http.Handler {
 	mux.Handle("PUT /api/v1/settings", updateSettings(opts.Settings))
 	mux.Handle("GET /api/v1/clusters", listClusters(opts.Registry, opts.Objects))
 	mux.Handle("POST /api/v1/clusters", addCluster(opts.Registry, opts.Credentials, opts.Settings))
+	mux.Handle("DELETE /api/v1/clusters/{cluster}", removeCluster(opts.Registry, opts.Credentials, opts.Ingester))
 	mux.Handle("GET /api/v1/raw/{cluster}/{group}/{version}/{resource}", listObjects(opts.Registry, opts.Objects))
 	mux.Handle("GET /api/v1/raw/{cluster}/{group}/{version}/{resource}/{name}", getObject(opts.Registry, opts.Objects))
 	mux.Handle("GET /api/v1/vulnerabilities", listVulnerabilityTotals(opts.Vulnerabilities))

@@ -132,6 +132,7 @@ func main() {
 		Credentials:     sqlstore.NewCredentialStore(db),
 		Registry:        registry,
 		Objects:         ingester,
+		Ingester:        ingester,
 		Compliance:      compliance,
 		Vulnerabilities: vulnerabilities,
 		Workloads:       workloads,
