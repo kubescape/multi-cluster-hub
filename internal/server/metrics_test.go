@@ -57,7 +57,14 @@ func TestMetrics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := NewHandler(Options{Registry: s.registry, Objects: ingester, Vulnerabilities: views.NewVulnerabilities(index, s.registry)})
+	compliance, err := views.NewCompliance(index, s.registry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := NewHandler(Options{
+		Registry: s.registry, Objects: ingester, Compliance: compliance,
+		Vulnerabilities: views.NewVulnerabilities(index, s.registry),
+	})
 
 	rec := call(handler, http.MethodGet, "/metrics", "")
 	if contentType := rec.Header().Get("Content-Type"); rec.Code != http.StatusOK || !strings.HasPrefix(contentType, "text/plain") {

@@ -165,9 +165,12 @@ paths:
       summary: Configuration-scan framework scores per cluster.
       parameters:
         - $ref: "#/components/parameters/ClusterQuery"
+        - $ref: "#/components/parameters/NamespaceQuery"
+        - $ref: "#/components/parameters/KindQuery"
+        - $ref: "#/components/parameters/WorkloadQuery"
       responses:
         "200":
-          description: One entry per cluster that synced configuration-scan data.
+          description: One entry per cluster that synced configuration-scan data. Cluster, namespace, kind, and workload filters apply; container does not.
           content:
             application/json:
               schema:
@@ -199,7 +202,7 @@ paths:
         - $ref: "#/components/parameters/ContainerQuery"
       responses:
         "200":
-          description: One entry per cluster, namespace, and kind that has a scanned workload of this name, in that order, with the containers that the filters keep. Empty when the filters match none.
+          description: One entry per cluster, namespace, and kind that has vulnerability or configuration-scan data for this workload name, in that order. The container filter applies only to vulnerability containers and does not exclude configuration-scan-only instances. Those instances have an empty containers array.
           content:
             application/json:
               schema:
@@ -222,8 +225,10 @@ paths:
       summary: The values that the five filters can take.
       description: |
         Every list of workload data takes the filters `cluster`, `namespace`, `kind`,
-        `workload` and `container`. Each list here holds the values of one filter
-        that scanned workload containers have under the other four filters.
+        `workload` and `container`. Cluster, namespace, kind, and workload options combine
+        vulnerability and configuration-scan workloads under the other applicable filters.
+        Container options come only from vulnerability summaries; configuration scans do
+        not identify containers.
       parameters:
         - $ref: "#/components/parameters/ClusterQuery"
         - $ref: "#/components/parameters/NamespaceQuery"
@@ -377,7 +382,8 @@ paths:
 
         All series are gauges. `severity` is one of the `Severity` values.
         A series is absent while the hub does not know its value: last seen before the
-        first connect, data before the first object, vulnerabilities before the first scan result.
+        first connect, data before the first object, vulnerabilities before the first scan result,
+        and compliance scores before the first configuration scan.
 
         | Metric | Labels | Value |
         |---|---|---|
@@ -766,7 +772,7 @@ components:
           minimum: 0
           maximum: 100
           nullable: true
-          description: Null when the cluster synced no configuration scan for the workload.
+          description: Null when no applicable control has an evaluated configuration-scan result for this workload.
 
     ObjectInfo:
       type: object

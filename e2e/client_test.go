@@ -89,6 +89,12 @@ func startLocalHubWithPasses(t *testing.T, interval, grace time.Duration) *local
 	if err != nil {
 		t.Fatal(err)
 	}
+	compliance, err := views.NewCompliance(index, registry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vulnerabilities := views.NewVulnerabilities(index, registry)
+	workloads := views.NewWorkloads(vulnerabilities, compliance)
 	local := &localHub{ingester: ingester, blobs: blobs, registry: registry, credentials: sqlstore.NewCredentialStore(db)}
 	options := syncadapter.Options{PassInterval: interval}
 	if interval > 0 {
@@ -102,7 +108,9 @@ func startLocalHubWithPasses(t *testing.T, interval, grace time.Duration) *local
 		Credentials:     local.credentials,
 		Registry:        registry,
 		Objects:         ingester,
-		Vulnerabilities: views.NewVulnerabilities(index, registry),
+		Compliance:      compliance,
+		Vulnerabilities: vulnerabilities,
+		Workloads:       workloads,
 		NewSyncAdapter:  func() adapters.Adapter { return syncadapter.New(ingester, registry, options) },
 	}))
 	t.Cleanup(hubServer.Close)

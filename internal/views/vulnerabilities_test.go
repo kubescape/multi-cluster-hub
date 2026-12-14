@@ -77,6 +77,14 @@ func (f *fleet) vulnerabilities() *views.Vulnerabilities {
 	return views.NewVulnerabilities(f.index, f.registry)
 }
 
+func (f *fleet) workloadViews() *views.Workloads {
+	compliance, err := views.NewCompliance(f.index, f.registry)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return views.NewWorkloads(f.vulnerabilities(), compliance)
+}
+
 // twoClusters has summaries in prod and dev, and none in the cluster empty.
 func twoClusters(t *testing.T) *fleet {
 	f := newFleet(t, "prod", "empty", "dev")
@@ -181,7 +189,7 @@ func TestWorkloads(t *testing.T) {
 func TestOptions(t *testing.T) {
 	f := twoClusters(t)
 	f.summaryOf("statefulset", "dev", "data", "db", "postgres", 0, 0, 0)
-	vulnerabilities := f.vulnerabilities()
+	workloads := f.workloadViews()
 	none := []string{}
 	tests := []struct {
 		name   string
@@ -209,7 +217,7 @@ func TestOptions(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := vulnerabilities.Options(t.Context(), tt.filter)
+			got, err := workloads.Options(t.Context(), tt.filter)
 			if err != nil || !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("Options(%+v) = %+v, %v, want %+v", tt.filter, got, err, tt.want)
 			}
@@ -220,7 +228,7 @@ func TestOptions(t *testing.T) {
 func TestWorkload(t *testing.T) {
 	f := twoClusters(t)
 	f.summaryOf("statefulset", "prod", "web", "shop", "nginx", 0, 0, 0)
-	vulnerabilities := f.vulnerabilities()
+	workloads := f.workloadViews()
 	tests := []struct {
 		title  string
 		name   string
@@ -239,7 +247,7 @@ func TestWorkload(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.title, func(t *testing.T) {
-			instances, err := vulnerabilities.Workload(t.Context(), tt.name, tt.filter)
+			instances, err := workloads.Workload(t.Context(), tt.name, tt.filter)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -257,7 +265,7 @@ func TestWorkload(t *testing.T) {
 		})
 	}
 
-	instances, err := vulnerabilities.Workload(t.Context(), "shop", views.Filter{Cluster: "dev", Namespace: "web"})
+	instances, err := workloads.Workload(t.Context(), "shop", views.Filter{Cluster: "dev", Namespace: "web"})
 	want := []views.WorkloadInstance{{
 		Cluster: "dev", Namespace: "web", Kind: "deployment", Workload: "shop",
 		Containers: []views.Container{{
@@ -268,7 +276,7 @@ func TestWorkload(t *testing.T) {
 		t.Errorf("Workload() = %+v, %v, want %+v", instances, err, want)
 	}
 
-	if _, err := vulnerabilities.Workload(t.Context(), "nginx", views.Filter{}); !errors.Is(err, hub.ErrNotFound) {
+	if _, err := workloads.Workload(t.Context(), "nginx", views.Filter{}); !errors.Is(err, hub.ErrNotFound) {
 		t.Errorf("Workload() with a name no workload has: error = %v, want ErrNotFound", err)
 	}
 }

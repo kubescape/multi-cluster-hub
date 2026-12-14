@@ -4,8 +4,11 @@ package e2e
 
 import (
 	"encoding/json"
+	"io"
+	"net/http"
 	"os/exec"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -108,6 +111,60 @@ func TestConfigurationScanSummariesReachTheHub(t *testing.T) {
 					}
 					if len(remainingControls) != 0 {
 						t.Errorf("the index is missing control rows for %v", remainingControls)
+					}
+
+					var compliance struct {
+						Items []struct {
+							Cluster    string `json:"cluster"`
+							Frameworks []struct {
+								Name  string  `json:"name"`
+								Score float64 `json:"score"`
+							} `json:"frameworks"`
+						} `json:"items"`
+					}
+					complianceURL := running.url + "/api/v1/compliance?cluster=" + clusterName +
+						"&namespace=" + configScanNamespace + "&kind=deployment&workload=scanned"
+					if err := getJSON(complianceURL, &compliance); err != nil {
+						t.Fatal(err)
+					}
+					if len(compliance.Items) != 1 || compliance.Items[0].Cluster != clusterName ||
+						len(compliance.Items[0].Frameworks) == 0 {
+						t.Errorf("GET %s returned no compliance scores for the cluster: %+v", complianceURL, compliance.Items)
+					}
+
+					var workload struct {
+						Items []struct {
+							Cluster         string            `json:"cluster"`
+							Namespace       string            `json:"namespace"`
+							Kind            string            `json:"kind"`
+							Workload        string            `json:"workload"`
+							ComplianceScore *float64          `json:"complianceScore"`
+							Containers      []json.RawMessage `json:"containers"`
+						} `json:"items"`
+					}
+					workloadURL := running.url + "/api/v1/workloads/scanned?cluster=" + clusterName +
+						"&namespace=" + configScanNamespace + "&kind=deployment"
+					if err := getJSON(workloadURL, &workload); err != nil {
+						t.Fatal(err)
+					}
+					if len(workload.Items) != 1 || workload.Items[0].Cluster != clusterName ||
+						workload.Items[0].Namespace != configScanNamespace || workload.Items[0].Kind != "deployment" ||
+						workload.Items[0].Workload != "scanned" || workload.Items[0].ComplianceScore == nil {
+						t.Errorf("GET %s returned no scored workload instance: %+v", workloadURL, workload.Items)
+					}
+
+					response, err := http.Get(running.url + "/metrics")
+					if err != nil {
+						t.Fatal(err)
+					}
+					metrics, readErr := io.ReadAll(response.Body)
+					closeErr := response.Body.Close()
+					if readErr != nil || closeErr != nil {
+						t.Fatalf("read compliance metrics: %v, %v", readErr, closeErr)
+					}
+					if response.StatusCode != http.StatusOK ||
+						!strings.Contains(string(metrics), `kubescape_hub_compliance_score{cluster="`+clusterName+`",framework="`) {
+						t.Errorf("GET /metrics = %d, no compliance gauge found", response.StatusCode)
 					}
 					return
 				}

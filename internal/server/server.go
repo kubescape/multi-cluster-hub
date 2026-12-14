@@ -27,7 +27,9 @@ type Options struct {
 	Credentials     hub.CredentialStore
 	Registry        hub.Registry
 	Objects         Objects
+	Compliance      *views.Compliance
 	Vulnerabilities *views.Vulnerabilities
+	Workloads       *views.Workloads
 	// NewSyncAdapter returns the adapter for one sync connection.
 	NewSyncAdapter func() adapters.Adapter
 	// SyncMessageLog turns the debug mode on: it gets one JSON line for every
@@ -54,9 +56,10 @@ func NewHandler(opts Options) http.Handler {
 	mux.Handle("GET /api/v1/raw/{cluster}/{group}/{version}/{resource}/{name}", getObject(opts.Registry, opts.Objects))
 	mux.Handle("GET /api/v1/vulnerabilities", listVulnerabilityTotals(opts.Vulnerabilities))
 	mux.Handle("GET /api/v1/vulnerabilities/workloads", listWorkloadVulnerabilities(opts.Vulnerabilities))
-	mux.Handle("GET /api/v1/workloads/{name}", getWorkload(opts.Vulnerabilities))
-	mux.Handle("GET /api/v1/filters", listFilterOptions(opts.Vulnerabilities))
-	mux.Handle("GET /metrics", metrics(opts.Registry, opts.Objects, opts.Vulnerabilities))
+	mux.Handle("GET /api/v1/compliance", listCompliance(opts.Compliance))
+	mux.Handle("GET /api/v1/workloads/{name}", getWorkload(opts.Workloads))
+	mux.Handle("GET /api/v1/filters", listFilterOptions(opts.Workloads))
+	mux.Handle("GET /metrics", metrics(opts.Registry, opts.Objects, opts.Vulnerabilities, opts.Compliance))
 	mux.Handle("GET /", http.FileServerFS(ui.Files))
 	return mux
 }

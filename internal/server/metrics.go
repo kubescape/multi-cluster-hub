@@ -14,9 +14,9 @@ import (
 )
 
 // metrics answers a scrape with the hub's state at that moment.
-func metrics(registry hub.Registry, objects Objects, vulnerabilities *views.Vulnerabilities) http.HandlerFunc {
+func metrics(registry hub.Registry, objects Objects, vulnerabilities *views.Vulnerabilities, compliance *views.Compliance) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		gauges, err := hubGauges(r.Context(), registry, objects, vulnerabilities)
+		gauges, err := hubGauges(r.Context(), registry, objects, vulnerabilities, compliance)
 		if err != nil {
 			logger.L().Error("cannot read the metrics", helpers.Error(err))
 			writeError(w, http.StatusInternalServerError, "cannot read the metrics")
@@ -33,7 +33,7 @@ func unixSeconds(t time.Time) float64 {
 
 // hubGauges returns the gauges that api/openapi.yaml lists. A series is left
 // out while the hub does not know its value.
-func hubGauges(ctx context.Context, registry hub.Registry, objects Objects, vulnerabilities *views.Vulnerabilities) (*prometheus.Registry, error) {
+func hubGauges(ctx context.Context, registry hub.Registry, objects Objects, vulnerabilities *views.Vulnerabilities, compliance *views.Compliance) (*prometheus.Registry, error) {
 	gauges := prometheus.NewRegistry()
 	gauge := func(name, help string, labels ...string) *prometheus.GaugeVec {
 		vec := prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: name, Help: help}, labels)
@@ -45,6 +45,7 @@ func hubGauges(ctx context.Context, registry hub.Registry, objects Objects, vuln
 	dataAsOf := gauge("kubescape_hub_cluster_data_timestamp_seconds", "Unix time of the cluster's newest synced object.", "cluster")
 	all := gauge("kubescape_hub_vulnerabilities", "All vulnerabilities of the cluster's workload containers.", "cluster", "severity")
 	relevant := gauge("kubescape_hub_relevant_vulnerabilities", "Vulnerabilities of the cluster's workload containers in code that was loaded at runtime.", "cluster", "severity")
+	complianceScore := gauge("kubescape_hub_compliance_score", "Compliance score of a cluster for a framework.", "cluster", "framework")
 
 	clusters, err := registry.List(ctx)
 	if err != nil {
@@ -74,6 +75,15 @@ func hubGauges(ctx context.Context, registry hub.Registry, objects Objects, vuln
 		for severity, count := range total.Counts {
 			all.WithLabelValues(total.Cluster, severity).Set(float64(count.All))
 			relevant.WithLabelValues(total.Cluster, severity).Set(float64(count.Relevant))
+		}
+	}
+	complianceTotals, err := compliance.Summaries(ctx, views.Filter{})
+	if err != nil {
+		return nil, err
+	}
+	for _, cluster := range complianceTotals {
+		for _, framework := range cluster.Frameworks {
+			complianceScore.WithLabelValues(cluster.Cluster, framework.Name).Set(framework.Score)
 		}
 	}
 	return gauges, nil

@@ -94,6 +94,12 @@ func main() {
 	if err != nil {
 		logger.L().Fatal("set up the ingester", helpers.Error(err))
 	}
+	compliance, err := views.NewCompliance(index, registry)
+	if err != nil {
+		logger.L().Fatal("set up compliance views", helpers.Error(err))
+	}
+	vulnerabilities := views.NewVulnerabilities(index, registry)
+	workloads := views.NewWorkloads(vulnerabilities, compliance)
 
 	listener, err := net.Listen("tcp", cfg.ListenAddress)
 	if err != nil {
@@ -126,7 +132,9 @@ func main() {
 		Credentials:     sqlstore.NewCredentialStore(db),
 		Registry:        registry,
 		Objects:         ingester,
-		Vulnerabilities: views.NewVulnerabilities(index, registry),
+		Compliance:      compliance,
+		Vulnerabilities: vulnerabilities,
+		Workloads:       workloads,
 		NewSyncAdapter:  func() adapters.Adapter { return syncadapter.New(ingester, registry, adapterOptions) },
 		SyncMessageLog:  syncMessageLog,
 	})

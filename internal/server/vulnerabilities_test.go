@@ -28,7 +28,15 @@ func vulnerabilitiesHandler(t *testing.T) http.Handler {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return NewHandler(Options{Registry: s.registry, Vulnerabilities: views.NewVulnerabilities(index, s.registry)})
+	compliance, err := views.NewCompliance(index, s.registry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vulnerabilities := views.NewVulnerabilities(index, s.registry)
+	workloads := views.NewWorkloads(vulnerabilities, compliance)
+	return NewHandler(Options{
+		Registry: s.registry, Compliance: compliance, Vulnerabilities: vulnerabilities, Workloads: workloads,
+	})
 }
 
 const (

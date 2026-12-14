@@ -74,15 +74,6 @@ type Container struct {
 	Sources   Sources
 }
 
-// WorkloadInstance is a workload in one cluster and namespace.
-type WorkloadInstance struct {
-	Cluster    string
-	Namespace  string
-	Kind       string // as the cluster reports it, in lower case
-	Workload   string
-	Containers []Container
-}
-
 // Filter keeps the workload containers that match each field that is set.
 type Filter struct {
 	Cluster   string
@@ -96,15 +87,6 @@ func (f Filter) keeps(w WorkloadVulnerabilities) bool {
 	return (f.Cluster == "" || f.Cluster == w.Cluster) && (f.Namespace == "" || f.Namespace == w.Namespace) &&
 		(f.Kind == "" || f.Kind == w.Kind) && (f.Workload == "" || f.Workload == w.Workload) &&
 		(f.Container == "" || f.Container == w.Container)
-}
-
-// FilterOptions are the values that each field of a Filter can take, sorted.
-type FilterOptions struct {
-	Clusters   []string
-	Namespaces []string
-	Kinds      []string
-	Workloads  []string
-	Containers []string
 }
 
 // Vulnerabilities reads the rows derived from the vulnerability summaries.
@@ -209,68 +191,4 @@ func (v *Vulnerabilities) Workloads(ctx context.Context, filter Filter, severity
 			cmp.Compare(a.Workload, b.Workload), cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Container, b.Container))
 	})
 	return workloads, nil
-}
-
-// Options returns, for each field of the filter, the values that workload containers
-// have when the other fields of the filter are applied.
-func (v *Vulnerabilities) Options(ctx context.Context, filter Filter) (FilterOptions, error) {
-	workloads, err := v.workloads(ctx, Filter{})
-	if err != nil {
-		return FilterOptions{}, err
-	}
-	values := func(others Filter, field func(WorkloadVulnerabilities) string) []string {
-		list := []string{}
-		for _, workload := range workloads {
-			if others.keeps(workload) {
-				list = append(list, field(workload))
-			}
-		}
-		slices.Sort(list)
-		return slices.Compact(list)
-	}
-	var options FilterOptions
-	others := filter
-	others.Cluster = ""
-	options.Clusters = values(others, func(w WorkloadVulnerabilities) string { return w.Cluster })
-	others = filter
-	others.Namespace = ""
-	options.Namespaces = values(others, func(w WorkloadVulnerabilities) string { return w.Namespace })
-	others = filter
-	others.Kind = ""
-	options.Kinds = values(others, func(w WorkloadVulnerabilities) string { return w.Kind })
-	others = filter
-	others.Workload = ""
-	options.Workloads = values(others, func(w WorkloadVulnerabilities) string { return w.Workload })
-	others = filter
-	others.Container = ""
-	options.Containers = values(others, func(w WorkloadVulnerabilities) string { return w.Container })
-	return options, nil
-}
-
-// Workload returns the workload with this name wherever it runs: one instance per
-// cluster, namespace and kind, in that order, with the containers that the filter keeps.
-// It returns hub.ErrNotFound when no cluster has a workload with this name.
-func (v *Vulnerabilities) Workload(ctx context.Context, name string, filter Filter) ([]WorkloadInstance, error) {
-	containers, err := v.Workloads(ctx, Filter{Workload: name}, "")
-	if err != nil {
-		return nil, err
-	}
-	if len(containers) == 0 {
-		return nil, hub.ErrNotFound
-	}
-	filter.Workload = name
-	var instances []WorkloadInstance
-	for _, c := range containers {
-		if !filter.keeps(c) {
-			continue
-		}
-		last := len(instances) - 1
-		if last < 0 || instances[last].Cluster != c.Cluster || instances[last].Namespace != c.Namespace || instances[last].Kind != c.Kind {
-			instances = append(instances, WorkloadInstance{Cluster: c.Cluster, Namespace: c.Namespace, Kind: c.Kind, Workload: name})
-			last++
-		}
-		instances[last].Containers = append(instances[last].Containers,
-			Container{Container: c.Container, Image: c.Image, Counts: c.Counts, Sources: c.Sources})
-	}
-	return instances, nil
 }
