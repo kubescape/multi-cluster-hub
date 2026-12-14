@@ -1,5 +1,5 @@
 /* Kubescape Hub UI — app logic. Vanilla JS, hash-based routing.
- * Compliance and the API explorer still show sample data. The other pages use the hub API. */
+ * The API explorer still shows sample data. The other pages use the hub API. */
 
 /* ============ small utils ============ */
 
@@ -63,7 +63,7 @@ function copyFallback(text) {
   document.body.removeChild(ta);
 }
 
-/* Shows the newest dataAsOf of the clusters. Sample-data pages pass no clusters. */
+/* Shows the newest dataAsOf among the clusters, if any. */
 function setAsOf(elId, clusters) {
   var latest = null;
   (clusters || MockStore.getClusters()).forEach(function (c) {
@@ -148,6 +148,7 @@ function route() {
 var refreshers = {
   clusters: renderClusters,
   vulnerabilities: renderVulnerabilities,
+  compliance: loadCompliance,
   workloads: loadWorkloadDetail,
   settings: loadSettingsAsOf // not the form: a refresh must not undo what the user types
 };
@@ -445,30 +446,82 @@ function scoreCellClass(score) {
   return "score-bad";
 }
 
-function renderCompliance() {
-  setAsOf("compliance-asof");
-  var data = MockStore.getCompliance();
-  var frameworks = ["NSA", "MITRE", "CIS"];
+var complianceFilterNames = ["cluster", "namespace", "kind", "workload"];
+var complianceFilters = { cluster: "", namespace: "", kind: "", workload: "" };
+var complianceLoads = 0; // only the newest load may show its answer
 
-  var html = "<table><thead><tr><th>Cluster</th>" +
-    frameworks.map(function (f) { return "<th>" + f + "</th>"; }).join("") +
+function renderCompliance() {
+  loadCompliance();
+}
+
+function loadCompliance() {
+  var load = ++complianceLoads;
+  var filters = query(complianceFilters);
+  Promise.all([
+    api("GET", "api/v1/clusters"),
+    api("GET", "api/v1/filters" + filters),
+    api("GET", "api/v1/compliance" + filters)
+  ]).then(function (answers) {
+    if (load !== complianceLoads) return;
+    setAsOf("compliance-asof", answers[0].items);
+    complianceFilterNames.forEach(function (name) {
+      fillSelect("#compliance-filter-" + name, answers[1][name + "s"], complianceFilters[name]);
+    });
+    showComplianceTable(answers[2].items, answers[0].items, complianceFilters);
+  }).catch(function (err) {
+    if (load !== complianceLoads) return;
+    $("#compliance-table-wrap").innerHTML =
+      '<p class="form-error">Cannot load compliance: ' + esc(err.message) + "</p>";
+  });
+}
+
+function showComplianceTable(rows, clusters, filters) {
+  var wrap = $("#compliance-table-wrap");
+  if (rows.length === 0) {
+    wrap.innerHTML = query(filters)
+      ? '<p class="hint">No compliance data matches the current filters.</p>'
+      : '<p class="hint">No configuration scans have reached the hub yet.</p>';
+    return;
+  }
+
+  var clusterByName = {};
+  clusters.forEach(function (cluster) { clusterByName[cluster.name] = cluster; });
+  var frameworks = [];
+  rows.forEach(function (row) {
+    row.frameworks.forEach(function (framework) {
+      if (frameworks.indexOf(framework.name) < 0) frameworks.push(framework.name);
+    });
+  });
+  wrap.innerHTML = "<table><thead><tr><th>Cluster</th>" +
+    frameworks.map(function (name) { return "<th>" + esc(name) + "</th>"; }).join("") +
     "<th>Data as of</th></tr></thead><tbody>" +
-    data.map(function (row) {
-      var cl = MockStore.getCluster(row.cluster);
+    rows.map(function (row) {
+      var cluster = clusterByName[row.cluster];
+      var scores = {};
+      row.frameworks.forEach(function (framework) { scores[framework.name] = framework.score; });
       return "<tr><td><strong>" + esc(row.cluster) + "</strong>" +
-        (cl ? " " + statusBadge(cl.status) : "") + "</td>" +
-        frameworks.map(function (f) {
-          var s = row.frameworks[f];
-          return s === undefined
+        (cluster ? " " + statusBadge(cluster.status) : "") + "</td>" +
+        frameworks.map(function (name) {
+          var score = scores[name];
+          return score === undefined
             ? '<td><div class="score-cell score-na">—</div></td>'
-            : '<td><div class="score-cell ' + scoreCellClass(s) + '">' + s + "%</div></td>";
+            : '<td><div class="score-cell ' + scoreCellClass(score) + '">' +
+              esc(Number(score.toFixed(1))) + "%</div></td>";
         }).join("") +
-        "<td>" + (cl ? esc(fmtAgo(cl.dataAsOf)) + staleBadge(cl.dataAsOf) : "—") + "</td>" +
-        "</tr>";
+        "<td>" + (cluster && cluster.dataAsOf
+          ? esc(fmtAgo(cluster.dataAsOf)) + staleBadge(cluster.dataAsOf)
+          : "—") + "</td></tr>";
     }).join("") +
     "</tbody></table>";
+}
 
-  $("#compliance-table-wrap").innerHTML = html;
+function wireComplianceFilters() {
+  complianceFilterNames.forEach(function (name) {
+    $("#compliance-filter-" + name).addEventListener("change", function () {
+      complianceFilters[name] = this.value;
+      loadCompliance();
+    });
+  });
 }
 
 /* ============ Workload detail page ============ */
@@ -711,6 +764,7 @@ document.addEventListener("DOMContentLoaded", function () {
   wireAddDialog();
   wireRawDialog();
   wireVulnFilters();
+  wireComplianceFilters();
   wireWorkloadFilters();
   wireSettings();
   wireRefresh();

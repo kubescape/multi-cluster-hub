@@ -136,11 +136,25 @@
   <section id="page-compliance" class="page hidden">
     <header class="page-header">
       <div>
-        <h1>Compliance <span class="badge badge-sample" title="Invented data. This page does not use the hub API yet.">sample data</span></h1>
+        <h1>Compliance</h1>
         <p class="data-asof" id="compliance-asof"></p>
       </div>
     </header>
     <p class="hint">Configuration-scan scores per framework. Higher is better.</p>
+    <div class="filters">
+      <label>Cluster
+        <select id="compliance-filter-cluster"><option value="">All clusters</option></select>
+      </label>
+      <label>Namespace
+        <select id="compliance-filter-namespace"><option value="">All namespaces</option></select>
+      </label>
+      <label>Kind
+        <select id="compliance-filter-kind"><option value="">All kinds</option></select>
+      </label>
+      <label>Workload
+        <select id="compliance-filter-workload"><option value="">All workloads</option></select>
+      </label>
+    </div>
     <div id="compliance-table-wrap"></div>
   </section>
 
