@@ -197,6 +197,10 @@ paths:
       tags: [compliance]
       operationId: listCompliance
       summary: Configuration-scan framework scores per cluster.
+      description: >-
+        Scored as the Kubescape CLI scores a scan: a framework is the mean of its control scores.
+        A control with no failed and no skipped resource scores 100, also when it has no resource,
+        so also when no member scans it. Any other control scores passed resources / all resources.
       parameters:
         - $ref: "#/components/parameters/ClusterQuery"
         - $ref: "#/components/parameters/NamespaceQuery"
@@ -215,6 +219,214 @@ paths:
                     type: array
                     items:
                       $ref: "#/components/schemas/ClusterCompliance"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/v1/frameworks:
+    get:
+      tags: [compliance]
+      operationId: listFrameworks
+      summary: The bundled Kubescape frameworks and the custom ones made in the hub.
+      responses:
+        "200":
+          description: Frameworks ordered by name.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Framework"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      tags: [compliance]
+      operationId: createFramework
+      summary: Make a custom framework from a list of control IDs.
+      description: >-
+        The hub scores it from the configuration scans the member clusters already sync.
+        A control that no member scans counts as a passed control.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, controls]
+              properties:
+                name:
+                  $ref: "#/components/schemas/FrameworkName"
+                description:
+                  type: string
+                  maxLength: 1000
+                controls:
+                  $ref: "#/components/schemas/ControlIDs"
+      responses:
+        "201":
+          description: The new framework.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Framework"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/FrameworkNameTaken"
+
+  /api/v1/frameworks/import:
+    post:
+      tags: [compliance]
+      operationId: importFramework
+      summary: Make a custom framework from a Kubescape framework object.
+      description: >-
+        Takes a framework as regolibrary, the Kubescape CLI, or the Kubescape backend writes it.
+        The hub keeps its name, its description, and the IDs of its controls, from
+        `controlsIDs`, `controls[].controlID`, and `activeControls[].controlID` together.
+        It ignores the rest, such as the rules of custom controls.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  $ref: "#/components/schemas/FrameworkName"
+                description:
+                  type: string
+                  maxLength: 1000
+                controlsIDs:
+                  type: array
+                  items:
+                    $ref: "#/components/schemas/ControlID"
+                controls:
+                  type: array
+                  items:
+                    type: object
+                    required: [controlID]
+                    properties:
+                      controlID:
+                        $ref: "#/components/schemas/ControlID"
+                activeControls:
+                  type: array
+                  items:
+                    type: object
+                    required: [controlID]
+                    properties:
+                      controlID:
+                        $ref: "#/components/schemas/ControlID"
+      responses:
+        "201":
+          description: The new framework.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Framework"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/FrameworkNameTaken"
+
+  /api/v1/frameworks/{framework}:
+    get:
+      tags: [compliance]
+      operationId: getFramework
+      summary: One framework, bundled or custom.
+      parameters:
+        - $ref: "#/components/parameters/FrameworkPath"
+      responses:
+        "200":
+          description: The framework.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Framework"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      tags: [compliance]
+      operationId: replaceFramework
+      summary: Replace the description and the controls of a custom framework.
+      parameters:
+        - $ref: "#/components/parameters/FrameworkPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [controls]
+              properties:
+                description:
+                  type: string
+                  maxLength: 1000
+                controls:
+                  $ref: "#/components/schemas/ControlIDs"
+      responses:
+        "200":
+          description: The framework after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Framework"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/FrameworkBundled"
+    delete:
+      tags: [compliance]
+      operationId: deleteFramework
+      summary: Delete a custom framework.
+      parameters:
+        - $ref: "#/components/parameters/FrameworkPath"
+      responses:
+        "204":
+          description: Deleted.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/FrameworkBundled"
+
+  /api/v1/controls:
+    get:
+      tags: [compliance]
+      operationId: listControls
+      summary: The Kubescape controls the hub knows, from its bundled regolibrary release.
+      responses:
+        "200":
+          description: Controls ordered by ID.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, items]
+                properties:
+                  version:
+                    type: string
+                    description: The bundled regolibrary release.
+                    example: regolibrary/v2.0.39
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Control"
         "401":
           $ref: "#/components/responses/Unauthorized"
 
@@ -484,7 +696,7 @@ paths:
         |---|---|---|
         | `kubescape_hub_vulnerabilities` | `cluster`, `severity` | All vulnerabilities |
         | `kubescape_hub_relevant_vulnerabilities` | `cluster`, `severity` | Vulnerabilities in code that was loaded at runtime |
-        | `kubescape_hub_compliance_score` | `cluster`, `framework` | Score from 0 to 100 |
+        | `kubescape_hub_compliance_score` | `cluster`, `framework` | Score from 0 to 100, for bundled and custom frameworks |
         | `kubescape_hub_cluster_connected` | `cluster` | 1 when connected, else 0 |
         | `kubescape_hub_cluster_last_seen_timestamp_seconds` | `cluster` | Unix time the cluster was last heard from |
         | `kubescape_hub_cluster_data_timestamp_seconds` | `cluster` | Unix time of the newest synced object |
@@ -580,6 +792,13 @@ components:
       schema:
         type: string
       example: vulnerabilitymanifestsummaries
+    FrameworkPath:
+      name: framework
+      in: path
+      required: true
+      description: Framework name. Bundled names match in any case, as in Kubescape.
+      schema:
+        $ref: "#/components/schemas/FrameworkName"
 
   responses:
     BadRequest:
@@ -595,7 +814,19 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
     NotFound:
-      description: No such cluster, workload or object.
+      description: No such cluster, workload, object or framework.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    FrameworkNameTaken:
+      description: A framework of this name exists, bundled or custom, in any case.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    FrameworkBundled:
+      description: The framework is bundled with the hub and cannot change.
       content:
         application/json:
           schema:
@@ -849,10 +1080,73 @@ components:
             required: [name, score]
             properties:
               name:
-                type: string
-                example: NSA
+                $ref: "#/components/schemas/FrameworkName"
+              custom:
+                type: boolean
+                description: Made in the hub, not bundled.
               score:
                 $ref: "#/components/schemas/Score"
+
+    FrameworkName:
+      type: string
+      description: Name of a framework, unique in any case.
+      pattern: "^[A-Za-z0-9]([A-Za-z0-9._ -]*[A-Za-z0-9])?$"
+      maxLength: 100
+      example: NSA
+
+    ControlID:
+      type: string
+      description: ID of a Kubescape control, as the configuration scans report it.
+      minLength: 1
+      maxLength: 64
+      example: C-0002
+
+    ControlIDs:
+      type: array
+      description: >-
+        Duplicates are dropped. IDs the hub does not know are kept, and listed as `unknownControls`.
+      minItems: 1
+      maxItems: 1000
+      items:
+        $ref: "#/components/schemas/ControlID"
+
+    Framework:
+      type: object
+      required: [name, description, custom, controls, unknownControls]
+      properties:
+        name:
+          $ref: "#/components/schemas/FrameworkName"
+        description:
+          type: string
+        custom:
+          type: boolean
+          description: Made in the hub. Bundled frameworks cannot change.
+        controls:
+          type: array
+          description: Control IDs in ID order.
+          items:
+            $ref: "#/components/schemas/ControlID"
+        unknownControls:
+          type: array
+          description: >-
+            Controls of this framework that are not in the bundled regolibrary release,
+            such as custom controls of an imported framework.
+          items:
+            $ref: "#/components/schemas/ControlID"
+
+    Control:
+      type: object
+      required: [id, name, severity]
+      properties:
+        id:
+          $ref: "#/components/schemas/ControlID"
+        name:
+          type: string
+          example: Prevent containers from allowing command execution
+        severity:
+          type: string
+          description: Derived from the control's base score as Kubescape does it.
+          enum: [Critical, High, Medium, Low, Unknown]
 
     Score:
       type: number
