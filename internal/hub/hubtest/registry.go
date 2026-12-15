@@ -3,6 +3,7 @@ package hubtest
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/kubescape/multi-cluster-hub/internal/hub"
 )
@@ -52,6 +53,10 @@ func Registry(t *testing.T, newRegistry func(t *testing.T) hub.Registry) {
 		if err := registry.Remove(ctx, "unknown"); !errors.Is(err, hub.ErrNotFound) {
 			t.Errorf("Remove() error = %v, want ErrNotFound", err)
 		}
+		interval := time.Minute
+		if err := registry.SetPassInterval(ctx, "unknown", &interval); !errors.Is(err, hub.ErrNotFound) {
+			t.Errorf("SetPassInterval() error = %v, want ErrNotFound", err)
+		}
 		noError(t, registry.Disconnect(ctx, "unknown", "c1"))
 	})
 
@@ -91,6 +96,34 @@ func Registry(t *testing.T, newRegistry func(t *testing.T) hub.Registry) {
 		noError(t, registry.Disconnect(ctx, cluster.ID, "c1"))
 		if !get(t, registry, cluster.ID).Connected {
 			t.Error("the end of the replaced connection disconnected the cluster")
+		}
+	})
+
+	t.Run("pass interval", func(t *testing.T) {
+		registry, ctx := newRegistry(t), t.Context()
+		prod, err := registry.Add(ctx, "prod")
+		noError(t, err)
+		dev, err := registry.Add(ctx, "dev")
+		noError(t, err)
+		if got := get(t, registry, prod.ID).PassInterval; prod.PassInterval != nil || got != nil {
+			t.Errorf("a new cluster has an interval: Add() %v, Get() %v", prod.PassInterval, got)
+		}
+
+		for _, want := range []time.Duration{90 * time.Second, 0} {
+			noError(t, registry.SetPassInterval(ctx, prod.ID, &want))
+			if got := get(t, registry, prod.ID).PassInterval; got == nil || *got != want {
+				t.Errorf("after SetPassInterval(%v) the interval is %v", want, got)
+			}
+		}
+		list, err := registry.List(ctx)
+		noError(t, err)
+		if list[0].ID != dev.ID || list[0].PassInterval != nil || list[1].PassInterval == nil || *list[1].PassInterval != 0 {
+			t.Errorf("List() = %+v, want dev without an interval and prod with 0", list)
+		}
+
+		noError(t, registry.SetPassInterval(ctx, prod.ID, nil))
+		if got := get(t, registry, prod.ID).PassInterval; got != nil {
+			t.Errorf("after clearing, the interval is %v", *got)
 		}
 	})
 

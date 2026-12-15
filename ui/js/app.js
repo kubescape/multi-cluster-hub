@@ -241,6 +241,7 @@ function showClusters(clusters) {
         : "<td>—</td>") +
       "<td>" + c.objectCount.toLocaleString() + "</td>" +
       kindsCell(c, index) +
+      intervalCell(c, index) +
       '<td><button class="btn-link" data-remove-of="' + index + '">Remove</button></td>' +
       "</tr>";
   }).join("");
@@ -248,12 +249,17 @@ function showClusters(clusters) {
   wrap.innerHTML =
     "<table><thead><tr>" +
     "<th>Cluster</th><th>Status</th><th>Last seen</th><th>Data as of</th>" +
-    "<th>Objects</th><th>Synced kinds</th><th></th>" +
+    "<th>Objects</th><th>Synced kinds</th><th>Reconciles every</th><th></th>" +
     "</tr></thead><tbody>" + rows + "</tbody></table>";
 
   $all("#clusters-table-wrap [data-objects-of]").forEach(function (btn) {
     btn.addEventListener("click", function () {
       openObjectsDialog(clusters[btn.getAttribute("data-objects-of")]);
+    });
+  });
+  $all("#clusters-table-wrap [data-interval-of]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      openIntervalDialog(clusters[btn.getAttribute("data-interval-of")]);
     });
   });
   $all("#clusters-table-wrap [data-remove-of]").forEach(function (btn) {
@@ -273,6 +279,52 @@ function kindsCell(cluster, index) {
   var list = kinds.map(function (k) { return kindName(k) + ": " + k.objects.toLocaleString(); }).join("\n");
   return '<td class="kinds" title="' + esc(list) + '"><button class="btn-link plain" data-objects-of="' + index + '">' +
     kinds.length + (kinds.length === 1 ? " kind" : " kinds") + "</button></td>";
+}
+
+/* The cell shows the interval in effect, says when it is the hub's default, and opens the dialog. */
+function intervalCell(cluster, index) {
+  var effective = cluster.effectiveReconcileInterval;
+  var text = effective === "0" ? "at connect only" : effective;
+  if (cluster.reconcileInterval === null) text += " (default)";
+  return '<td><button class="btn-link plain" data-interval-of="' + index + '">' + esc(text) + "</button></td>";
+}
+
+/* ---- Reconciliation interval dialog ---- */
+
+var intervalClusterName = "";
+
+function openIntervalDialog(cluster) {
+  intervalClusterName = cluster.name;
+  $("#interval-cluster-name").textContent = cluster.name;
+  $("#interval-input").value = cluster.reconcileInterval === null ? "" : cluster.reconcileInterval;
+  showError("#interval-error", "");
+  $("#modal-interval").classList.remove("hidden");
+  $("#interval-input").focus();
+}
+
+/* Sends the cluster's own interval, or null for the hub's default. The hub checks the value. */
+function saveInterval(btn, interval) {
+  btn.disabled = true;
+  showError("#interval-error", "");
+  request("PATCH", "api/v1/clusters/" + encodeURIComponent(intervalClusterName), { reconcileInterval: interval }).then(function () {
+    $("#modal-interval").classList.add("hidden");
+    renderClusters();
+  }).catch(function (err) {
+    showError("#interval-error", err.message);
+  }).then(function () {
+    btn.disabled = false;
+  });
+}
+
+function wireIntervalDialog() {
+  $("#interval-save").addEventListener("click", function () {
+    var value = $("#interval-input").value.trim();
+    if (!value) { $("#interval-input").focus(); return; }
+    saveInterval(this, value);
+  });
+  $("#interval-default").addEventListener("click", function () {
+    saveInterval(this, null);
+  });
 }
 
 /* ---- Remove cluster dialog ---- */
@@ -951,6 +1003,7 @@ document.addEventListener("DOMContentLoaded", function () {
   wireTokenDialog();
   wireAddDialog();
   wireRemoveDialog();
+  wireIntervalDialog();
   wireRawDialog();
   wireVulnFilters();
   wireComplianceFilters();

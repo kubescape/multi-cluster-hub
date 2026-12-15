@@ -58,3 +58,24 @@ func TestAddAndRemove(t *testing.T) {
 		t.Errorf("credential Verify() error = %v, want ErrUnauthorized", err)
 	}
 }
+
+func TestParseAndFormatInterval(t *testing.T) {
+	for text, want := range map[string]string{
+		"0": "0", "0s": "0", "1s": "1s", "90s": "1m30s", "30m": "30m", "60m": "1h",
+		"1h30m": "1h30m", "1h0m30s": "1h0m30s", "24h": "24h",
+	} {
+		interval, err := clusters.ParseInterval(text)
+		if err != nil {
+			t.Errorf("ParseInterval(%q) error = %v", text, err)
+			continue
+		}
+		if got := clusters.FormatInterval(interval); got != want {
+			t.Errorf("FormatInterval(ParseInterval(%q)) = %q, want %q", text, got, want)
+		}
+	}
+	for _, text := range []string{"", "1", "-1m", "500ms", "1.5s", "24h1s", "soon"} {
+		if _, err := clusters.ParseInterval(text); !errors.Is(err, clusters.ErrInvalidInterval) {
+			t.Errorf("ParseInterval(%q) error = %v, want ErrInvalidInterval", text, err)
+		}
+	}
+}

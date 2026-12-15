@@ -59,6 +59,8 @@ type Cluster struct {
 	Name      string
 	Connected bool
 	LastSeen  time.Time // zero until the cluster first connects
+	// PassInterval is the cluster's own time between reconciliations. Nil uses the hub's default.
+	PassInterval *time.Duration
 }
 
 // ChecksumFunc hashes an object the way member clusters do.
@@ -164,4 +166,6 @@ type Registry interface {
 	Disconnect(ctx context.Context, id ClusterID, connectionID string) error
 	// Touch records that the cluster was heard from, or returns ErrNotFound.
 	Touch(ctx context.Context, id ClusterID) error
+	// SetPassInterval sets the cluster's own interval, or clears it with nil. It returns ErrNotFound for an unknown cluster.
+	SetPassInterval(ctx context.Context, id ClusterID, interval *time.Duration) error
 }

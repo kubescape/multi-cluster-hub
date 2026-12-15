@@ -6,7 +6,9 @@ CREATE TABLE clusters (
     name          TEXT NOT NULL UNIQUE,
     created_at    BIGINT NOT NULL,
     last_seen     BIGINT,
-    connection_id TEXT
+    connection_id TEXT,
+    -- The cluster's own reconciliation interval in milliseconds. NULL uses the hub's default.
+    pass_interval BIGINT
 );
 
 CREATE TABLE credentials (

@@ -33,6 +33,8 @@ type Options struct {
 	Compliance      *views.Compliance
 	Vulnerabilities *views.Vulnerabilities
 	Workloads       *views.Workloads
+	// DefaultPassInterval is the reconciliation interval of clusters without their own.
+	DefaultPassInterval time.Duration
 	// HubToken protects every route that is not in openRoutes.
 	HubToken HubToken
 	// MetricsWithoutToken opens /metrics.
@@ -85,8 +87,9 @@ func routes(opts Options) []route {
 		{setTokenRoute, setHubToken(opts.HubToken)},
 		{"GET /api/v1/settings", getSettings(opts.Settings)},
 		{"PUT /api/v1/settings", updateSettings(opts.Settings)},
-		{"GET /api/v1/clusters", listClusters(opts.Registry, opts.Objects)},
-		{"POST /api/v1/clusters", addCluster(opts.Registry, opts.Credentials, opts.Settings)},
+		{"GET /api/v1/clusters", listClusters(opts.Registry, opts.Objects, opts.DefaultPassInterval)},
+		{"POST /api/v1/clusters", addCluster(opts.Registry, opts.Credentials, opts.Settings, opts.DefaultPassInterval)},
+		{"PATCH /api/v1/clusters/{cluster}", updateCluster(opts.Registry, opts.Objects, opts.DefaultPassInterval)},
 		{"DELETE /api/v1/clusters/{cluster}", removeCluster(opts.Registry, opts.Credentials, opts.Ingester)},
 		{"GET /api/v1/raw/{cluster}/{group}/{version}/{resource}", listObjects(opts.Registry, opts.Objects)},
 		{"GET /api/v1/raw/{cluster}/{group}/{version}/{resource}/{name}", getObject(opts.Registry, opts.Objects)},

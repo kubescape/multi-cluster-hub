@@ -315,6 +315,26 @@
   </div>
 </div>
 
+<!-- ===================== Reconciliation interval dialog ===================== -->
+<div class="modal-backdrop hidden" id="modal-interval">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-interval-title">
+    <h2 id="modal-interval-title">Reconciliation interval</h2>
+    <p>How often the hub reconciles <strong id="interval-cluster-name"></strong> while it is
+       connected. A change applies within a minute.</p>
+    <label class="modal-label">Interval
+      <input type="text" id="interval-input" placeholder="e.g. 30m or 1h30m">
+    </label>
+    <p class="hint">Whole seconds up to 24h. <code>0</code> reconciles only when the cluster connects.
+       The hub's default comes from its config file.</p>
+    <p class="form-error hidden" id="interval-error"></p>
+    <div class="modal-actions">
+      <button class="btn" data-close-modal>Cancel</button>
+      <button class="btn" id="interval-default">Use the hub's default</button>
+      <button class="btn btn-primary" id="interval-save">Save</button>
+    </div>
+  </div>
+</div>
+
 <!-- ===================== Synced objects dialog ===================== -->
 <div class="modal-backdrop hidden" id="modal-objects">
   <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="modal-objects-title">

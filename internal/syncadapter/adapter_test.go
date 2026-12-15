@@ -537,6 +537,44 @@ func TestAdapterRepeatsItsPass(t *testing.T) {
 	}
 }
 
+// The cluster's own interval replaces the default, and a change applies while it is connected.
+func TestAdapterFollowsTheClustersInterval(t *testing.T) {
+	s := newStores(t)
+	cluster, _ := s.register(t, "prod")
+	ctx := identityContext(t, cluster, "prod")
+	adapter := syncadapter.New(newRecordingIngester(), s.registry, syncadapter.Options{RecheckInterval: 20 * time.Millisecond})
+	sent := &reconciliations{}
+	adapter.RegisterCallbacks(ctx, domain.Callbacks{Batch: sent.record})
+	if err := adapter.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = adapter.Stop(ctx) })
+	passes := func() int { return len(sent.all()) }
+	steady := func(what string) int {
+		t.Helper()
+		before := passes()
+		time.Sleep(150 * time.Millisecond)
+		if after := passes(); after != before {
+			t.Errorf("%s: passes went from %d to %d", what, before, after)
+		}
+		return before
+	}
+
+	if got := steady("the default of 0"); got != 1 {
+		t.Errorf("passes with the default of 0 = %d, want only the one at connect", got)
+	}
+	interval := 30 * time.Millisecond
+	if err := s.registry.SetPassInterval(ctx, cluster, &interval); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the cluster's own interval repeats the pass", func() bool { return passes() >= 4 })
+	if err := s.registry.SetPassInterval(ctx, cluster, nil); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(100 * time.Millisecond)
+	steady("back to the default of 0")
+}
+
 func TestAdapterStartsWhenItCannotReconcile(t *testing.T) {
 	ingester := newRecordingIngester()
 	ingester.countsErr = errors.New("store failure")

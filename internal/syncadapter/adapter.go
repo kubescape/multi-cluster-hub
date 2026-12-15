@@ -28,8 +28,12 @@ var emptyObject = []byte(`{}`)
 // Options tune an adapter.
 type Options struct {
 	// PassInterval is the time between two passes over a connected cluster: a
-	// reconciliation and a sweep. Zero leaves only the pass at connect.
+	// reconciliation and a sweep. Zero leaves only the pass at connect. A cluster's
+	// own interval in the registry replaces it.
 	PassInterval time.Duration
+	// RecheckInterval is how often the adapter reads the cluster's own interval
+	// again, so that a change applies while connected. Zero means a minute.
+	RecheckInterval time.Duration
 	// Sweep removes the leftovers of a cluster in the object store. Nil skips it.
 	Sweep func(ctx context.Context, cluster hub.ClusterID) error
 }
@@ -87,23 +91,47 @@ func (a *Adapter) Start(ctx context.Context) error {
 	return nil
 }
 
-// keepPassing sweeps once, then reconciles and sweeps at every interval, until the connection ends.
+// keepPassing sweeps once, then reconciles and sweeps each time the cluster's interval has passed
+// since the last pass began, until the connection ends.
 func (a *Adapter) keepPassing(ctx context.Context) {
+	last := time.Now()
 	a.sweep(ctx)
-	if a.opts.PassInterval <= 0 {
-		return
-	}
-	ticker := time.NewTicker(a.opts.PassInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
+	recheck := cmp.Or(a.opts.RecheckInterval, time.Minute)
+	interval := a.opts.PassInterval
+	for ctx.Err() == nil {
+		interval = a.passInterval(ctx, interval)
+		if interval > 0 && !time.Now().Before(last.Add(interval)) {
+			last = time.Now()
 			a.reconcile(ctx)
 			a.sweep(ctx)
+			continue
+		}
+		wait := recheck
+		if interval > 0 {
+			wait = min(wait, time.Until(last.Add(interval)))
+		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+		case <-timer.C:
 		}
 	}
+}
+
+// passInterval reads the cluster's interval from the registry. Without an answer it keeps current.
+func (a *Adapter) passInterval(ctx context.Context, current time.Duration) time.Duration {
+	cluster, err := a.registry.Get(ctx, a.cluster())
+	if err != nil {
+		if ctx.Err() == nil {
+			logger.L().Warning("cannot read the reconciliation interval of a cluster", helpers.String("account", a.client.Account), helpers.Error(err))
+		}
+		return current
+	}
+	if cluster.PassInterval != nil {
+		return *cluster.PassInterval
+	}
+	return a.opts.PassInterval
 }
 
 func (a *Adapter) sweep(ctx context.Context) {

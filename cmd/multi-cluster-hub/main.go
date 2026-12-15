@@ -142,6 +142,7 @@ func main() {
 		Compliance:          compliance,
 		Vulnerabilities:     vulnerabilities,
 		Workloads:           workloads,
+		DefaultPassInterval: adapterOptions.PassInterval,
 		HubToken:            hubToken,
 		MetricsWithoutToken: cfg.MetricsWithoutToken,
 		NewSyncAdapter:      func() adapters.Adapter { return syncadapter.New(ingester, registry, adapterOptions) },

@@ -229,6 +229,75 @@ func TestRemoveCluster(t *testing.T) {
 	}
 }
 
+func TestUpdateCluster(t *testing.T) {
+	s := newStores(t)
+	options := s.options()
+	ingester := hubIngester(t, s)
+	options.Objects, options.Ingester, options.DefaultPassInterval = ingester, ingester, time.Hour
+	handler := NewHandler(options)
+	patch := func(body string) (clusterBody, *httptest.ResponseRecorder) {
+		t.Helper()
+		rec := call(handler, http.MethodPatch, "/api/v1/clusters/prod", body)
+		var cluster clusterBody
+		if rec.Code == http.StatusOK {
+			if err := json.Unmarshal(rec.Body.Bytes(), &cluster); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return cluster, rec
+	}
+	stored := func() *time.Duration {
+		t.Helper()
+		cluster, err := s.registry.Get(t.Context(), hub.ClusterID(s.account))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cluster.PassInterval
+	}
+
+	steps := []struct {
+		body, own, effective string
+		stored               *time.Duration
+	}{
+		{`{"reconcileInterval": "90m"}`, "1h30m", "1h30m", new(90 * time.Minute)},
+		{`{}`, "1h30m", "1h30m", new(90 * time.Minute)},
+		{`{"reconcileInterval": "0"}`, "0", "0", new(time.Duration(0))},
+		{`{"reconcileInterval": null}`, "", "1h", nil},
+	}
+	for _, step := range steps {
+		cluster, rec := patch(step.body)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("PATCH %s: status = %d, body %s", step.body, rec.Code, rec.Body)
+		}
+		own := ""
+		if cluster.ReconcileInterval != nil {
+			own = *cluster.ReconcileInterval
+		}
+		if cluster.Name != "prod" || own != step.own || cluster.EffectiveReconcileInterval != step.effective {
+			t.Errorf("PATCH %s = %+v, want own %q and effective %q", step.body, cluster, step.own, step.effective)
+		}
+		if got := stored(); (got == nil) != (step.stored == nil) || (got != nil && *got != *step.stored) {
+			t.Errorf("PATCH %s stored %v, want %v", step.body, got, step.stored)
+		}
+	}
+	if _, rec := patch(`{}`); !strings.Contains(rec.Body.String(), `"reconcileInterval":null,"effectiveReconcileInterval":"1h"`) {
+		t.Errorf("a cleared interval is not null in the body: %s", rec.Body)
+	}
+
+	for _, body := range []string{``, `null`, `[]`, `{"reconcileInterval": 30}`, `{"reconcileInterval": "soon"}`,
+		`{"reconcileInterval": "500ms"}`, `{"reconcileInterval": "-1m"}`, `{"reconcileInterval": "25h"}`, `{"name": "dev"}`} {
+		if _, rec := patch(body); rec.Code != http.StatusBadRequest {
+			t.Errorf("PATCH %s: status = %d, want 400; body %s", body, rec.Code, rec.Body)
+		}
+	}
+	if stored() != nil {
+		t.Error("a rejected PATCH changed the interval")
+	}
+	if rec := call(handler, http.MethodPatch, "/api/v1/clusters/missing", `{"reconcileInterval": "1m"}`); rec.Code != http.StatusNotFound {
+		t.Errorf("unknown cluster: status = %d, want 404; body %s", rec.Code, rec.Body)
+	}
+}
+
 func TestHelmCommandServerValue(t *testing.T) {
 	tests := []struct {
 		externalAddress string

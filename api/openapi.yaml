@@ -76,6 +76,38 @@ paths:
                 $ref: "#/components/schemas/Error"
 
   /api/v1/clusters/{cluster}:
+    patch:
+      tags: [clusters]
+      operationId: updateCluster
+      summary: Change the settings of a member cluster.
+      description: >-
+        A JSON merge patch: a field that is absent stays as it is, and null clears it.
+        A changed interval applies within a minute, also while the cluster is connected.
+      parameters:
+        - $ref: "#/components/parameters/ClusterPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                reconcileInterval:
+                  $ref: "#/components/schemas/ReconcileInterval"
+      responses:
+        "200":
+          description: The cluster after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Cluster"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
     delete:
       tags: [clusters]
       operationId: removeCluster
@@ -628,7 +660,7 @@ components:
 
     Cluster:
       type: object
-      required: [id, name, status, lastSeen, dataAsOf, objectCount, syncedKinds]
+      required: [id, name, status, lastSeen, dataAsOf, objectCount, syncedKinds, reconcileInterval, effectiveReconcileInterval]
       properties:
         id:
           type: string
@@ -657,6 +689,23 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/KindCount"
+        reconcileInterval:
+          allOf:
+            - $ref: "#/components/schemas/ReconcileInterval"
+          nullable: true
+          description: The cluster's own interval. Null uses the hub's default from its config file.
+        effectiveReconcileInterval:
+          allOf:
+            - $ref: "#/components/schemas/ReconcileInterval"
+          description: The interval in effect, the cluster's own or the hub's default.
+
+    ReconcileInterval:
+      type: string
+      pattern: "^(0|([0-9]+h)?([0-9]+m)?([0-9]+s)?)$"
+      example: 1h30m
+      description: >-
+        Time between two reconciliations of a connected cluster, in whole seconds from 1s to 24h.
+        "0" leaves only the reconciliation at connect.
 
     KindCount:
       type: object

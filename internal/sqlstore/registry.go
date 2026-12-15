@@ -52,19 +52,24 @@ func (r *Registry) Add(ctx context.Context, name string) (hub.Cluster, error) {
 	return cluster, nil
 }
 
-const selectClusters = `SELECT id, name, last_seen, connection_id FROM clusters`
+const selectClusters = `SELECT id, name, last_seen, connection_id, pass_interval FROM clusters`
 
 func scanCluster(row interface{ Scan(...any) error }) (hub.Cluster, error) {
 	var (
 		cluster      hub.Cluster
 		lastSeen     sql.NullInt64
 		connectionID sql.NullString
+		passInterval sql.NullInt64
 	)
-	if err := row.Scan(&cluster.ID, &cluster.Name, &lastSeen, &connectionID); err != nil {
+	if err := row.Scan(&cluster.ID, &cluster.Name, &lastSeen, &connectionID, &passInterval); err != nil {
 		return hub.Cluster{}, err
 	}
 	if lastSeen.Valid {
 		cluster.LastSeen = time.UnixMilli(lastSeen.Int64)
+	}
+	if passInterval.Valid {
+		interval := time.Duration(passInterval.Int64) * time.Millisecond
+		cluster.PassInterval = &interval
 	}
 	cluster.Connected = connectionID.Valid
 	return cluster, nil
@@ -155,6 +160,21 @@ func (r *Registry) Disconnect(ctx context.Context, id hub.ClusterID, connectionI
 		delete(r.connections, id)
 	}
 	return err
+}
+
+func (r *Registry) SetPassInterval(ctx context.Context, id hub.ClusterID, interval *time.Duration) error {
+	var millis sql.NullInt64
+	if interval != nil {
+		millis = sql.NullInt64{Int64: interval.Milliseconds(), Valid: true}
+	}
+	found, err := r.changed(ctx, `UPDATE clusters SET pass_interval = ? WHERE id = ?`, millis, string(id))
+	if err != nil {
+		return err
+	}
+	if !found {
+		return hub.ErrNotFound
+	}
+	return nil
 }
 
 func (r *Registry) Touch(ctx context.Context, id hub.ClusterID) error {

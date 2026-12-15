@@ -54,12 +54,12 @@ type localHub struct {
 // startLocalHub runs a hub that passes over a connected cluster at connect only.
 func startLocalHub(t *testing.T) *localHub {
 	t.Helper()
-	return startLocalHubWithPasses(t, 0, 0)
+	return startLocalHubWithPasses(t, 0, 0, nil)
 }
 
 // startLocalHubWithPasses runs a hub that repeats its pass at every interval and
-// sweeps the blobs that are older than grace.
-func startLocalHubWithPasses(t *testing.T, interval, grace time.Duration) *localHub {
+// sweeps the blobs that are older than grace. A messages log turns the debug mode on.
+func startLocalHubWithPasses(t *testing.T, interval, grace time.Duration, messages io.Writer) *localHub {
 	t.Helper()
 	db, err := sqlstore.OpenSQLite(filepath.Join(t.TempDir(), "hub.db"))
 	if err != nil {
@@ -108,16 +108,18 @@ func startLocalHubWithPasses(t *testing.T, interval, grace time.Duration) *local
 		}
 	}
 	hubServer := httptest.NewServer(server.NewHandler(server.Options{
-		Settings:        sqlstore.NewSettings(db, ""),
-		Credentials:     local.credentials,
-		Registry:        registry,
-		Objects:         ingester,
-		Ingester:        ingester,
-		Compliance:      compliance,
-		Vulnerabilities: vulnerabilities,
-		Workloads:       workloads,
-		HubToken:        tokens,
-		NewSyncAdapter:  func() adapters.Adapter { return syncadapter.New(ingester, registry, options) },
+		Settings:            sqlstore.NewSettings(db, ""),
+		Credentials:         local.credentials,
+		Registry:            registry,
+		Objects:             ingester,
+		Ingester:            ingester,
+		Compliance:          compliance,
+		Vulnerabilities:     vulnerabilities,
+		Workloads:           workloads,
+		DefaultPassInterval: interval,
+		HubToken:            tokens,
+		NewSyncAdapter:      func() adapters.Adapter { return syncadapter.New(ingester, registry, options) },
+		SyncMessageLog:      messages,
 	}))
 	t.Cleanup(hubServer.Close)
 	local.url = hubServer.URL
@@ -419,7 +421,7 @@ func TestPassesRepeatWhileConnected(t *testing.T) {
 	createConfigMap(t, namespace, "lost")
 	// The hub can only reconcile a kind of which it holds an object.
 	createConfigMap(t, namespace, "kept")
-	local := startLocalHubWithPasses(t, 3*time.Second, 2*time.Second)
+	local := startLocalHubWithPasses(t, 3*time.Second, 2*time.Second, nil)
 	cluster := local.addCluster(t, "e2e", namespace)
 	cluster.startClient(t)
 	cluster.holds(t, "lost", map[string]string{"key": "1"})
@@ -445,6 +447,74 @@ func TestPassesRepeatWhileConnected(t *testing.T) {
 			t.Fatalf("the unnamed blob is still there: %v", err)
 		}
 		time.Sleep(500 * time.Millisecond)
+	}
+}
+
+// messageLog collects the debug log of the hub's sync messages.
+type messageLog struct {
+	mu    sync.Mutex
+	lines []byte
+}
+
+func (l *messageLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.lines = append(l.lines, p...)
+	return len(p), nil
+}
+
+// reconciliations counts the reconciliation batches the hub sent to each account.
+func (l *messageLog) reconciliations(t *testing.T) map[hub.ClusterID]int {
+	t.Helper()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	counts := map[hub.ClusterID]int{}
+	for line := range strings.Lines(string(l.lines)) {
+		var record struct {
+			Account   hub.ClusterID   `json:"account"`
+			Direction string          `json:"direction"`
+			Message   json.RawMessage `json:"message"`
+		}
+		if err := json.Unmarshal([]byte(line), &record); err != nil {
+			t.Fatal(err)
+		}
+		if record.Direction == "sent" && strings.Contains(string(record.Message), `"reconciliation"`) {
+			counts[record.Account]++
+		}
+	}
+	return counts
+}
+
+// Two clusters on one hub pass at different intervals: one at its own, set through
+// the API, and one at the hub's default.
+func TestEachClusterPassesAtItsOwnInterval(t *testing.T) {
+	namespace := newNamespace(t, "hub-e2e-intervals")
+	createConfigMap(t, namespace, "kept")
+	messages := &messageLog{}
+	local := startLocalHubWithPasses(t, 6*time.Second, time.Hour, messages)
+	fast, slow := local.addCluster(t, "fast", namespace), local.addCluster(t, "slow", namespace)
+
+	response, err := hubCall(http.MethodPatch, local.url+"/api/v1/clusters/fast", `{"reconcileInterval": "2s"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := io.ReadAll(response.Body)
+	response.Body.Close()
+	if err != nil || response.StatusCode != http.StatusOK || !strings.Contains(string(body), `"effectiveReconcileInterval":"2s"`) {
+		t.Fatalf("PATCH = %d %s (%v)", response.StatusCode, body, err)
+	}
+
+	fast.startClient(t)
+	slow.startClient(t)
+	fast.holds(t, "kept", map[string]string{"key": "1"})
+	slow.holds(t, "kept", map[string]string{"key": "1"})
+	// About 13 seconds after connect: the pass at connect, then one per interval.
+	time.Sleep(12 * time.Second)
+
+	// One kind, config maps, so one batch per pass.
+	counts := messages.reconciliations(t)
+	if counts[fast.id] < 5 || counts[slow.id] < 2 || counts[slow.id] > 3 {
+		t.Errorf("passes of fast (2s) = %d, want at least 5; of slow (6s) = %d, want 2 or 3", counts[fast.id], counts[slow.id])
 	}
 }
 
