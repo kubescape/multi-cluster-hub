@@ -52,6 +52,7 @@ func callAs(handler http.Handler, authorization, method, path, body string) *htt
 	}
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, request)
+	checkAgainstSpec(request, rec)
 	return rec
 }
 
@@ -83,6 +84,7 @@ func TestEveryRouteNeedsTheHubToken(t *testing.T) {
 		"GET /synchronizer",            // member clusters, with their own credentials
 		"GET /api/v1/token",            // tells the UI whether the hub has a token
 		"PUT /api/v1/token",            // open only until the hub has a token: TestSetHubToken
+		"GET /api/v1/openapi.yaml",     // the contract is public
 		"GET /",                        // the UI's own files
 	}
 	s := newStores(t)

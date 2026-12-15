@@ -13,6 +13,7 @@ require (
 	github.com/kubescape/storage v0.0.290
 	github.com/kubescape/synchronizer v0.0.196
 	github.com/prometheus/client_golang v1.23.2
+	k8s.io/kube-openapi v0.0.0-20250910181357-589584f1c912
 	modernc.org/sqlite v1.61.0
 	sigs.k8s.io/yaml v1.6.0
 )
@@ -253,7 +254,6 @@ require (
 	k8s.io/client-go v0.35.0 // indirect
 	k8s.io/component-base v0.35.0 // indirect
 	k8s.io/klog/v2 v2.130.1 // indirect
-	k8s.io/kube-openapi v0.0.0-20250910181357-589584f1c912 // indirect
 	k8s.io/utils v0.0.0-20260707023825-cf1189d6abe3 // indirect
 	modernc.org/libc v1.79.0 // indirect
 	modernc.org/mathutil v1.7.1 // indirect

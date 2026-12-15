@@ -11,6 +11,7 @@ import (
 	"time"
 
 	v3 "github.com/kubescape/backend/pkg/servicediscovery/v3"
+	"github.com/kubescape/multi-cluster-hub/api"
 	"github.com/kubescape/multi-cluster-hub/internal/hub"
 	"github.com/kubescape/multi-cluster-hub/internal/views"
 	"github.com/kubescape/multi-cluster-hub/ui"
@@ -57,6 +58,7 @@ var openRoutes = []string{
 	"GET /healthz",
 	"GET /api/v1/token",
 	setTokenRoute,
+	"GET /api/v1/openapi.yaml",
 	"GET /",
 }
 
@@ -92,6 +94,10 @@ func routes(opts Options) []route {
 		{"GET /api/v1/compliance", listCompliance(opts.Compliance)},
 		{"GET /api/v1/workloads/{name}", getWorkload(opts.Workloads)},
 		{"GET /api/v1/filters", listFilterOptions(opts.Workloads)},
+		{"GET /api/v1/openapi.yaml", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/yaml")
+			_, _ = w.Write(api.OpenAPI)
+		})},
 		{metricsRoute, metrics(opts.Registry, opts.Objects, opts.Vulnerabilities, opts.Compliance)},
 		{"GET /", http.FileServerFS(ui.Files)},
 	}
