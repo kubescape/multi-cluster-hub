@@ -28,7 +28,7 @@ func TestURLsAreRelative(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if files < 5 {
+	if files < 4 {
 		t.Errorf("found %d UI files, want index.html, the style sheet and the scripts", files)
 	}
 }

@@ -421,6 +421,20 @@ paths:
               schema:
                 type: string
 
+  /api/v1/openapi.json:
+    get:
+      tags: [operations]
+      operationId: getOpenAPIJSON
+      summary: This specification, as JSON.
+      security: []
+      responses:
+        "200":
+          description: The document of `/api/v1/openapi.yaml`, with the keys of every object in alphabetical order.
+          content:
+            application/json:
+              schema:
+                type: object
+
   /metrics:
     get:
       tags: [operations]

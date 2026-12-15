@@ -1,5 +1,4 @@
-/* Kubescape Hub UI — app logic. Vanilla JS, hash-based routing.
- * The API explorer still shows sample data. The other pages use the hub API. */
+/* Kubescape Hub UI — app logic. Vanilla JS, hash-based routing. Every page uses the hub API. */
 
 /* ============ small utils ============ */
 
@@ -66,7 +65,7 @@ function copyFallback(text) {
 /* Shows the newest dataAsOf among the clusters, if any. */
 function setAsOf(elId, clusters) {
   var latest = null;
-  (clusters || MockStore.getClusters()).forEach(function (c) {
+  clusters.forEach(function (c) {
     if (c.dataAsOf && (!latest || c.dataAsOf > latest)) latest = c.dataAsOf;
   });
   $("#" + elId).innerHTML = latest
@@ -98,9 +97,10 @@ function setHubToken(token) {
   } catch (e) { /* storage is blocked */ }
 }
 
-/* Sends a request with the given hub token, if any, and returns the answer as text. Paths are
- * relative, so the UI also works when the hub is under a path prefix. An error has the status. */
-function send(method, path, body, token) {
+/* Sends a request with the given hub token, if any, and returns the answer as text, or as
+ * { status, text } with withStatus. Paths are relative, so the UI also works when the hub is
+ * under a path prefix. An error has the status and the body. */
+function send(method, path, body, token, withStatus) {
   var options = { method: method, headers: {} };
   if (token) options.headers["Authorization"] = "Bearer " + token;
   if (body !== undefined) {
@@ -114,9 +114,10 @@ function send(method, path, body, token) {
         try { data = JSON.parse(text); } catch (e) { /* an error page of a gateway */ }
         var err = new Error(data && data.error ? data.error : "the hub answered " + response.status);
         err.status = response.status;
+        err.body = text;
         throw err;
       }
-      return text;
+      return withStatus ? { status: response.status, text: text } : text;
     });
   }, function () {
     throw new Error("cannot reach the hub");
@@ -124,8 +125,8 @@ function send(method, path, body, token) {
 }
 
 /* Sends a request with the token of this browser. When the hub refuses the token, the user is asked for it. */
-function request(method, path, body) {
-  return send(method, path, body, hubToken()).catch(function (err) {
+function request(method, path, body, withStatus) {
+  return send(method, path, body, hubToken(), withStatus).catch(function (err) {
     if (err.status === 401) openTokenDialog();
     throw err;
   });
@@ -171,7 +172,7 @@ function route() {
 
 /* ============ refresh ============ */
 
-/* How each page that uses the hub API loads its data again. Sample-data pages have none. */
+/* How each page loads its data again. The API explorer has none: it sends only what the user asks. */
 var refreshers = {
   clusters: renderClusters,
   vulnerabilities: renderVulnerabilities,
@@ -803,17 +804,22 @@ function downloadRaw(format, type) {
   var shown = rawShown;
   showError("#raw-error", "");
   request("GET", rawPath(shown.cluster, shown.ref, format)).then(function (text) {
-    var url = URL.createObjectURL(new Blob([text], { type: type }));
-    var link = document.createElement("a");
-    link.href = url;
-    link.download = shown.ref.name + "." + format;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    saveText(text, type, shown.ref.name + "." + format);
   }).catch(function (err) {
     showError("#raw-error", "Cannot download the object: " + err.message);
   });
+}
+
+/* Hands text to the browser as a file to save. */
+function saveText(text, type, filename) {
+  var url = URL.createObjectURL(new Blob([text], { type: type }));
+  var link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
 }
 
 /* ---- synced objects dialog: every object the hub holds of a cluster ---- */

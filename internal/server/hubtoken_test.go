@@ -85,6 +85,7 @@ func TestEveryRouteNeedsTheHubToken(t *testing.T) {
 		"GET /api/v1/token",            // tells the UI whether the hub has a token
 		"PUT /api/v1/token",            // open only until the hub has a token: TestSetHubToken
 		"GET /api/v1/openapi.yaml",     // the contract is public
+		"GET /api/v1/openapi.json",     // the same, for the UI
 		"GET /",                        // the UI's own files
 	}
 	s := newStores(t)

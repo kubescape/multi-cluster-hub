@@ -59,6 +59,7 @@ var openRoutes = []string{
 	"GET /api/v1/token",
 	setTokenRoute,
 	"GET /api/v1/openapi.yaml",
+	"GET /api/v1/openapi.json",
 	"GET /",
 }
 
@@ -94,13 +95,19 @@ func routes(opts Options) []route {
 		{"GET /api/v1/compliance", listCompliance(opts.Compliance)},
 		{"GET /api/v1/workloads/{name}", getWorkload(opts.Workloads)},
 		{"GET /api/v1/filters", listFilterOptions(opts.Workloads)},
-		{"GET /api/v1/openapi.yaml", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			w.Header().Set("Content-Type", "application/yaml")
-			_, _ = w.Write(api.OpenAPI)
-		})},
+		{"GET /api/v1/openapi.yaml", document("application/yaml", api.OpenAPI)},
+		{"GET /api/v1/openapi.json", document("application/json", api.OpenAPIJSON)},
 		{metricsRoute, metrics(opts.Registry, opts.Objects, opts.Vulnerabilities, opts.Compliance)},
 		{"GET /", http.FileServerFS(ui.Files)},
 	}
+}
+
+// document serves fixed content.
+func document(contentType string, content []byte) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", contentType)
+		_, _ = w.Write(content)
+	})
 }
 
 func NewHandler(opts Options) http.Handler {

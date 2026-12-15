@@ -194,17 +194,17 @@
   <section id="page-api" class="page hidden">
     <header class="page-header">
       <div>
-        <h1>REST API <span class="badge badge-sample" title="Invented data. This page does not use the hub API yet.">sample data</span></h1>
-        <p class="data-asof" id="api-asof"></p>
+        <h1>REST API</h1>
       </div>
       <div class="header-actions">
         <button class="btn" id="api-copy-spec">Copy OpenAPI YAML</button>
-        <a class="btn btn-primary" id="api-download-spec" download="openapi.yaml" href="#">Download openapi.yaml</a>
+        <button class="btn btn-primary" id="api-download-spec">Download openapi.yaml</button>
       </div>
     </header>
-    <p class="hint">Read-only API served by this hub. The spec is also available at
-      <code>GET /api/v1/openapi.yaml</code>. Pick an endpoint and try it — responses
-      below come from the mock data.</p>
+    <p class="hint">The API of this hub, as its specification at
+      <code>GET /api/v1/openapi.yaml</code> describes it. Pick an operation and send it:
+      the request goes to this hub with your token, and changes what it changes.</p>
+    <p class="form-error hidden" id="api-error"></p>
     <div id="api-endpoint-list"></div>
     <div id="api-endpoint-detail" class="panel"></div>
   </section>
@@ -366,7 +366,6 @@
   </div>
 </div>
 
-<script src="js/mock-data.js"></script>
 <script src="js/app.js"></script>
 <script src="js/api-explorer.js"></script>
 </body>

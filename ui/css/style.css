@@ -183,13 +183,6 @@ tr.clickable:hover { background: #f4f2fc; }
   margin-left: 6px;
   font-weight: 500;
 }
-.badge-sample {
-  background: var(--bad);
-  color: #fff;
-  margin-left: 8px;
-  vertical-align: middle;
-}
-
 /* severity count pills */
 .sev {
   display: inline-block;
@@ -369,7 +362,11 @@ tr.clickable:hover { background: #f4f2fc; }
 }
 .api-params { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
 .api-params label { font-size: 12.5px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
-.api-params input {
+.method-put, .method-post, .method-patch { color: #8a5a00; background: #fbeccb; }
+.method-delete { color: #a32020; background: #fbdede; }
+.api-tag { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 16px 0 6px; }
+.api-body { display: block; width: 100%; min-height: 110px; font-family: monospace; font-size: 13px; margin-top: 4px; }
+.api-params input, .api-params select {
   font: inherit;
   font-size: 13px;
   padding: 6px 8px;

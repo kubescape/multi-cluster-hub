@@ -1,212 +1,187 @@
-/* Kubescape Hub mockup — REST API explorer. Renders the OpenAPI endpoints,
- * lets the user "try" them against the mock store, and download the spec. */
+/* Kubescape Hub UI — REST API explorer. It lists the operations of the hub's own OpenAPI
+ * document and sends them to the hub. It knows no endpoint that the document does not name. */
 
-/* ---- endpoint catalogue (drives both the list and the mock execution) ---- */
+var apiDoc = null; // the document, from api/v1/openapi.json
+var apiYaml = ""; // the same document, as the hub serves it in YAML
+var apiOptions = {}; // the values of the five filters, suggested for parameters of the same name
+var apiSelected = null; // id of the operation shown
+var apiMethods = ["get", "put", "post", "delete", "patch"];
+var apiLoads = 0; // only the newest load may show its answer
 
-var API_ENDPOINTS = [
-  {
-    id: "clusters", method: "GET", path: "/api/v1/clusters",
-    summary: "List member clusters with status, freshness and object counts.",
-    params: [],
-    exec: function () { return MockStore.getClusters(); }
-  },
-  {
-    id: "vuln-summary", method: "GET", path: "/api/v1/vulnerabilities",
-    summary: "Severity totals per cluster.",
-    params: [{ name: "cluster", in: "query", example: "" }],
-    exec: function (p) {
-      var totals = {};
-      MockStore.getVulnWorkloads().forEach(function (r) {
-        if (p.cluster && r.cluster !== p.cluster) return;
-        var t = totals[r.cluster] || (totals[r.cluster] = { critical: 0, high: 0, medium: 0, low: 0 });
-        t.critical += r.critical; t.high += r.high; t.medium += r.medium; t.low += r.low;
-      });
-      return totals;
-    }
-  },
-  {
-    id: "vuln-workloads", method: "GET", path: "/api/v1/vulnerabilities/workloads",
-    summary: "Per-workload vulnerability rows, filterable.",
-    params: [
-      { name: "cluster", in: "query", example: "" },
-      { name: "namespace", in: "query", example: "" },
-      { name: "severity", in: "query", example: "", hint: "critical|high|medium|low" }
-    ],
-    exec: function (p) {
-      return MockStore.getVulnWorkloads().filter(function (r) {
-        if (p.cluster && r.cluster !== p.cluster) return false;
-        if (p.namespace && r.namespace !== p.namespace) return false;
-        if (p.severity && !r[p.severity]) return false;
-        return true;
-      });
-    }
-  },
-  {
-    id: "compliance", method: "GET", path: "/api/v1/compliance",
-    summary: "Configuration-scan framework scores per cluster.",
-    params: [{ name: "cluster", in: "query", example: "" }],
-    exec: function (p) {
-      return MockStore.getCompliance().filter(function (r) {
-        return !p.cluster || r.cluster === p.cluster;
-      });
-    }
-  },
-  {
-    id: "workload", method: "GET", path: "/api/v1/workloads/{name}",
-    summary: "One workload across all clusters.",
-    params: [
-      { name: "name", in: "path", example: "payments-api" },
-      { name: "cluster", in: "query", example: "" },
-      { name: "namespace", in: "query", example: "" }
-    ],
-    exec: function (p) {
-      var rows = MockStore.getWorkloadInstances(p.name || "").filter(function (i) {
-        if (p.cluster && i.cluster !== p.cluster) return false;
-        if (p.namespace && i.namespace !== p.namespace) return false;
-        return true;
-      });
-      return rows.length ? rows : { error: "workload not found", status: 404 };
-    }
-  },
-  {
-    id: "raw", method: "GET", path: "/api/v1/raw/{cluster}/{kind}/{namespace}/{name}",
-    summary: "Full raw object, as stored (JSON) or converted to YAML.",
-    params: [
-      { name: "cluster", in: "path", example: "prod-us-east" },
-      { name: "kind", in: "path", example: "VulnerabilityManifestSummary",
-        hint: "VulnerabilityManifestSummary|ConfigurationScanSummary|SBOMSummary|Workload" },
-      { name: "namespace", in: "path", example: "payments" },
-      { name: "name", in: "path", example: "deployment-payments-api" },
-      { name: "format", in: "query", example: "yaml", hint: "json|yaml" }
-    ],
-    exec: function (p) {
-      var cl = MockStore.getCluster(p.cluster);
-      if (!cl) return { error: "cluster not found", status: 404 };
-      if (!RAW_BUILDERS[p.kind]) return { error: "unknown kind", status: 404 };
-      if (cl.syncedKinds.indexOf(p.kind) < 0) return { error: "kind not synced by this cluster", status: 404 };
-      var hit = null;
-      MockStore.getVulnWorkloads().forEach(function (i) {
-        if (i.cluster !== p.cluster || i.namespace !== p.namespace) return;
-        var obj = buildRawObject(p.kind, i);
-        if (obj && obj.metadata.name === p.name) hit = obj;
-      });
-      if (!hit) return { error: "object not found", status: 404 };
-      return p.format === "json" ? hit : toYaml(hit);
-    }
-  },
-  {
-    id: "settings", method: "GET", path: "/api/v1/settings",
-    summary: "Hub settings (external address, token info).",
-    params: [],
-    exec: function () { return MockStore.getSettings(); }
-  },
-  {
-    id: "metrics", method: "GET", path: "/metrics",
-    summary: "Prometheus metrics: per-cluster severity counts, scores, freshness.",
-    params: [],
-    exec: function () {
-      var lines = ["# HELP kubescape_hub_vulnerabilities Severity counts per cluster",
-        "# TYPE kubescape_hub_vulnerabilities gauge"];
-      var ep = API_ENDPOINTS.filter(function (e) { return e.id === "vuln-summary"; })[0];
-      var totals = ep.exec({});
-      Object.keys(totals).forEach(function (c) {
-        ["critical", "high", "medium", "low"].forEach(function (sev) {
-          lines.push('kubescape_hub_vulnerabilities{cluster="' + c + '",severity="' + sev + '"} ' + totals[c][sev]);
-        });
-      });
-      return lines.join("\n");
-    }
-  },
-  {
-    id: "openapi", method: "GET", path: "/api/v1/openapi.yaml",
-    summary: "This OpenAPI specification.",
-    params: [],
-    exec: function () { return OPENAPI_YAML; }
+/* Follows a local $ref of the document. */
+function apiResolve(node) {
+  while (node && node.$ref) {
+    node = node.$ref.replace(/^#\//, "").split("/").reduce(function (at, key) {
+      return at && at[key.replace(/~1/g, "/").replace(/~0/g, "~")];
+    }, apiDoc);
   }
-];
-
-/* ---- the spec itself, served at /api/v1/openapi.yaml ---- */
-
-var OPENAPI_YAML = [
-  "openapi: 3.0.3",
-  "info:",
-  "  title: Kubescape Hub REST API",
-  "  description: Read-only multi-cluster data plane for Kubescape.",
-  "  version: 0.1.0",
-  "paths:"
-].concat(API_ENDPOINTS.filter(function (e) { return e.id !== "metrics"; }).map(function (e) {
-  var y = "  " + e.path.replace(/\{[^}]+\}/g, function (m) { return m; }) + ":\n" +
-    "    get:\n" +
-    "      summary: " + e.summary + "\n";
-  if (e.params.length) {
-    y += "      parameters:\n" + e.params.map(function (p) {
-      return "        - name: " + p.name + "\n" +
-        "          in: " + p.in + "\n" +
-        "          required: " + (p.in === "path") + "\n" +
-        "          schema: { type: string }";
-    }).join("\n") + "\n";
-  }
-  y += "      responses:\n        \"200\":\n          description: OK";
-  return y;
-})).join("\n") + "\n";
-
-/* ---- rendering ---- */
-
-var selectedEndpoint = null;
-
-function renderApiExplorer() {
-  setAsOf("api-asof");
-  var list = $("#api-endpoint-list");
-  list.innerHTML = API_ENDPOINTS.map(function (e) {
-    return '<div class="endpoint-row' + (selectedEndpoint === e.id ? " active" : "") +
-      '" data-endpoint="' + e.id + '">' +
-      '<span class="method">' + e.method + "</span>" +
-      "<code>" + esc(e.path) + "</code>" +
-      '<span class="ep-summary">' + esc(e.summary) + "</span></div>";
-  }).join("");
-
-  $all("[data-endpoint]").forEach(function (row) {
-    row.addEventListener("click", function () {
-      selectedEndpoint = row.getAttribute("data-endpoint");
-      renderApiExplorer();
-    });
-  });
-
-  if (!selectedEndpoint) selectedEndpoint = API_ENDPOINTS[0].id;
-  renderEndpointDetail();
+  return node || {};
 }
 
-function renderEndpointDetail() {
-  var e = API_ENDPOINTS.filter(function (x) { return x.id === selectedEndpoint; })[0];
+/* The operations of the document, grouped by their first tag in the order of the document's tags. */
+function apiOperations() {
+  var tags = (apiDoc.tags || []).map(function (t) { return t.name; });
+  var ops = [];
+  Object.keys(apiDoc.paths).forEach(function (path) {
+    var item = apiDoc.paths[path];
+    apiMethods.forEach(function (method) {
+      var op = item[method];
+      if (!op) return;
+      var tag = (op.tags || [""])[0];
+      ops.push({
+        id: method.toUpperCase() + " " + path,
+        method: method.toUpperCase(),
+        path: path,
+        op: op,
+        tag: tag,
+        rank: tags.indexOf(tag) < 0 ? tags.length : tags.indexOf(tag),
+        params: (item.parameters || []).concat(op.parameters || []).map(apiResolve)
+      });
+    });
+  });
+  return ops.sort(function (a, b) { return a.rank - b.rank; });
+}
+
+function renderApiExplorer() {
+  var load = ++apiLoads;
+  showError("#api-error", "");
+  Promise.all([
+    request("GET", "api/v1/openapi.json"),
+    request("GET", "api/v1/openapi.yaml"),
+    api("GET", "api/v1/filters").catch(function () { return null; }) // suggestions only
+  ]).then(function (answers) {
+    if (load !== apiLoads) return;
+    apiDoc = JSON.parse(answers[0]);
+    apiYaml = answers[1];
+    apiOptions = {};
+    if (answers[2]) {
+      filterNames.forEach(function (name) { apiOptions[name] = answers[2][name + "s"] || []; });
+    }
+    renderApiList();
+  }).catch(function (err) {
+    if (load === apiLoads) showError("#api-error", "Cannot load the API specification: " + err.message);
+  });
+}
+
+function renderApiList() {
+  var ops = apiOperations();
+  if (!ops.some(function (e) { return e.id === apiSelected; })) apiSelected = ops.length ? ops[0].id : null;
+  var lastTag = null;
+  $("#api-endpoint-list").innerHTML = ops.map(function (e) {
+    var heading = e.tag !== lastTag ? '<h3 class="api-tag">' + esc(e.tag || "other") + "</h3>" : "";
+    lastTag = e.tag;
+    return heading + '<div class="endpoint-row' + (e.id === apiSelected ? " active" : "") +
+      '" data-endpoint="' + esc(e.id) + '">' +
+      '<span class="method method-' + e.method.toLowerCase() + '">' + e.method + "</span>" +
+      "<code>" + esc(e.path) + "</code>" +
+      '<span class="ep-summary">' + esc(e.op.summary || "") + "</span></div>";
+  }).join("");
+  $all("[data-endpoint]").forEach(function (row) {
+    row.addEventListener("click", function () {
+      apiSelected = row.getAttribute("data-endpoint");
+      renderApiList();
+    });
+  });
+  renderApiDetail(ops.filter(function (e) { return e.id === apiSelected; })[0]);
+}
+
+/* The field of one parameter: a list for an enum or a boolean, else text with the known values. */
+function apiParamField(p) {
+  var schema = apiResolve(p.schema);
+  var label = esc(p.name) + " <small>(" + esc(p.in) + (p.required ? ", required" : "") + ")</small>";
+  var title = p.description ? ' title="' + esc(p.description) + '"' : "";
+  var choices = schema.enum || (schema.type === "boolean" ? [true, false] : null);
+  if (choices) {
+    var unset = schema.default !== undefined ? "default: " + schema.default : "";
+    return "<label" + title + ">" + label + '<select data-param="' + esc(p.name) + '">' +
+      (p.required ? "" : '<option value="">' + esc(unset) + "</option>") +
+      choices.map(function (v) { return '<option value="' + esc(v) + '">' + esc(v) + "</option>"; }).join("") +
+      "</select></label>";
+  }
+  var known = apiOptions[p.name] || [];
+  var example = p.example !== undefined ? p.example : schema.example;
+  var value = p.in === "path" ? (known.length ? known[0] : example) : "";
+  return "<label" + title + ">" + label +
+    '<input type="text" data-param="' + esc(p.name) + '" value="' + esc(value === undefined ? "" : value) + '"' +
+    (known.length ? ' list="api-options-' + esc(p.name) + '"' : "") +
+    (schema.default !== undefined ? ' placeholder="default: ' + esc(schema.default) + '"' : "") + ">" +
+    (known.length ? '<datalist id="api-options-' + esc(p.name) + '">' + known.map(function (v) {
+      return '<option value="' + esc(v) + '">';
+    }).join("") + "</datalist>" : "") + "</label>";
+}
+
+/* A JSON body with the top-level properties of the request schema, for the user to fill. */
+function apiBodySkeleton(op) {
+  var media = (apiResolve(op.requestBody).content || {})["application/json"];
+  if (!media) return null;
+  var schema = apiResolve(media.schema);
+  var body = {};
+  Object.keys(schema.properties || {}).forEach(function (name) {
+    var example = apiResolve(schema.properties[name]).example;
+    body[name] = example !== undefined ? example : "";
+  });
+  return JSON.stringify(body, null, 2);
+}
+
+function renderApiDetail(e) {
   var d = $("#api-endpoint-detail");
   if (!e) { d.innerHTML = ""; return; }
-
+  var body = apiBodySkeleton(e.op);
   d.innerHTML =
-    "<h2><span class=\"method\">" + e.method + "</span> <code>" + esc(e.path) + "</code></h2>" +
-    '<p class="hint">' + esc(e.summary) + "</p>" +
-    (e.params.length
-      ? '<div class="api-params">' + e.params.map(function (p) {
-          return "<label>" + esc(p.name) + " <small>(" + p.in +
-            (p.hint ? ", " + esc(p.hint) : "") + ")</small>" +
-            '<input type="text" data-param="' + esc(p.name) + '" value="' + esc(p.example) + '"></label>';
-        }).join("") + "</div>"
-      : "") +
+    '<h2><span class="method method-' + e.method.toLowerCase() + '">' + e.method + "</span> <code>" +
+    esc(e.path) + "</code></h2>" +
+    '<p class="hint">' + esc(e.op.summary || "") + "</p>" +
+    (e.op.description ? '<p class="hint">' + esc(e.op.description) + "</p>" : "") +
+    (e.params.length ? '<div class="api-params">' + e.params.map(apiParamField).join("") + "</div>" : "") +
+    (body !== null ? '<label class="modal-label">Request body (JSON)<textarea class="api-body" id="api-body">' +
+      esc(body) + "</textarea></label>" : "") +
     '<div class="modal-actions" style="justify-content:flex-start">' +
     '<button class="btn btn-primary" id="api-send">Send request</button></div>' +
     '<pre class="helm-cmd raw-yaml hidden" id="api-response"></pre>';
+  $("#api-send").addEventListener("click", function () { sendApiRequest(e); });
+}
 
-  $("#api-send").addEventListener("click", function () {
-    var params = {};
-    $all("#api-endpoint-detail [data-param]").forEach(function (inp) {
-      params[inp.getAttribute("data-param")] = inp.value.trim();
-    });
-    var out = e.exec(params);
-    var body = typeof out === "string" ? out : JSON.stringify(out, null, 2);
-    var status = (out && out.status === 404) ? "404 Not Found" : "200 OK";
-    var resp = $("#api-response");
-    resp.textContent = "HTTP " + status + "\n\n" + body;
-    resp.classList.remove("hidden");
+function showApiResponse(text) {
+  var out = $("#api-response");
+  out.textContent = text;
+  out.classList.remove("hidden");
+}
+
+/* Sends the operation with the values of the form and shows the hub's answer as it is. */
+function sendApiRequest(e) {
+  var values = {};
+  $all("#api-endpoint-detail [data-param]").forEach(function (field) {
+    values[field.getAttribute("data-param")] = field.value.trim();
   });
+  var missing = e.params.filter(function (p) { return p.required && !values[p.name]; });
+  if (missing.length) {
+    showApiResponse("Fill in: " + missing.map(function (p) { return p.name; }).join(", "));
+    return;
+  }
+  var queryValues = {};
+  e.params.forEach(function (p) { if (p.in === "query") queryValues[p.name] = values[p.name]; });
+  var path = e.path.replace(/^\//, "").replace(/\{([^}]+)\}/g, function (m, name) {
+    return encodeURIComponent(values[name]);
+  }) + query(queryValues);
+  var body;
+  if ($("#api-body")) {
+    try { body = JSON.parse($("#api-body").value); } catch (err) {
+      showApiResponse("The request body is not JSON: " + err.message);
+      return;
+    }
+  }
+  if (e.method !== "GET" && !confirm("Send " + e.method + " " + path + " to this hub? It changes the hub.")) return;
+  var line = e.method + " " + path + "\n";
+  request(e.method, path, body, true).then(function (answer) {
+    showApiResponse(line + "HTTP " + answer.status + "\n\n" + pretty(answer.text));
+  }, function (err) {
+    showApiResponse(line + (err.status ? "HTTP " + err.status + "\n\n" + pretty(err.body) : err.message));
+  });
+}
+
+/* Indents a JSON answer; shows any other answer as it is. */
+function pretty(text) {
+  try { return JSON.stringify(JSON.parse(text), null, 2); } catch (e) { return text; }
 }
 
 /* register the route at eval time — app.js routes on DOMContentLoaded right after */
@@ -214,13 +189,20 @@ routes.api = renderApiExplorer;
 
 function wireApiExplorer() {
   $("#api-copy-spec").addEventListener("click", function () {
-    copyText(OPENAPI_YAML);
+    if (!apiYaml) return;
+    copyText(apiYaml);
     this.textContent = "Copied!";
     var btn = this;
     setTimeout(function () { btn.textContent = "Copy OpenAPI YAML"; }, 1500);
   });
-  $("#api-download-spec").setAttribute("href",
-    "data:application/yaml;charset=utf-8," + encodeURIComponent(OPENAPI_YAML));
+  $("#api-download-spec").addEventListener("click", function () {
+    showError("#api-error", "");
+    request("GET", "api/v1/openapi.yaml").then(function (text) {
+      saveText(text, "application/yaml", "openapi.yaml");
+    }).catch(function (err) {
+      showError("#api-error", "Cannot download the specification: " + err.message);
+    });
+  });
 }
 
 document.addEventListener("DOMContentLoaded", wireApiExplorer);
