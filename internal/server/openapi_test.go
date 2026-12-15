@@ -32,7 +32,6 @@ var notInSpec = []string{
 
 // notBuilt maps operations of the spec that have no route yet to the task that builds them.
 var notBuilt = map[string]string{
-	"GET /api/v1/frameworks":                "T5.9",
 	"POST /api/v1/frameworks":               "T5.9",
 	"POST /api/v1/frameworks/import":        "T5.9",
 	"GET /api/v1/frameworks/{framework}":    "T5.9",

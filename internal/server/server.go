@@ -96,6 +96,7 @@ func routes(opts Options) []route {
 		{"GET /api/v1/vulnerabilities", listVulnerabilityTotals(opts.Vulnerabilities)},
 		{"GET /api/v1/vulnerabilities/workloads", listWorkloadVulnerabilities(opts.Vulnerabilities)},
 		{"GET /api/v1/compliance", listCompliance(opts.Compliance)},
+		{"GET /api/v1/frameworks", listFrameworks(opts.Compliance)},
 		{"GET /api/v1/workloads/{name}", getWorkload(opts.Workloads)},
 		{"GET /api/v1/filters", listFilterOptions(opts.Workloads)},
 		{"GET /api/v1/openapi.yaml", document("application/yaml", api.OpenAPI)},

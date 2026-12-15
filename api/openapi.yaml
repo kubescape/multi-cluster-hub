@@ -206,6 +206,17 @@ paths:
         - $ref: "#/components/parameters/NamespaceQuery"
         - $ref: "#/components/parameters/KindQuery"
         - $ref: "#/components/parameters/WorkloadQuery"
+        - name: framework
+          in: query
+          description: >-
+            Keep only these frameworks, matched in any case; repeat it for several.
+            A name that matches no framework keeps nothing of its own. Without it, every framework is scored.
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              type: string
       responses:
         "200":
           description: One entry per cluster that synced configuration-scan data. Cluster, namespace, kind, and workload filters apply; container does not.
@@ -748,7 +759,9 @@ components:
     NamespaceQuery:
       name: namespace
       in: query
-      description: Keep only this namespace.
+      description: >-
+        Keep only this namespace. `<cluster-wide>` keeps only cluster-scoped resources:
+        they have the namespace `""`, which `GET /api/v1/filters` lists as it is.
       schema:
         type: string
     KindQuery:

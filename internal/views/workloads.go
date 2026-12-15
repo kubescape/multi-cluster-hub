@@ -38,7 +38,7 @@ func NewWorkloads(vulnerabilities *Vulnerabilities, compliance *Compliance) *Wor
 }
 
 func (f Filter) keepsWorkload(w workloadKey) bool {
-	return (f.Cluster == "" || f.Cluster == w.Cluster) && (f.Namespace == "" || f.Namespace == w.Namespace) &&
+	return (f.Cluster == "" || f.Cluster == w.Cluster) && f.keepsNamespace(w.Namespace) &&
 		(f.Kind == "" || f.Kind == w.Kind) && (f.Workload == "" || f.Workload == w.Workload)
 }
 

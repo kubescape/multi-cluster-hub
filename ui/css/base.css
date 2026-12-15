@@ -100,7 +100,8 @@ body {
 
 /* ---------- content / pages ---------- */
 
-.content { flex: 1; padding: 24px 32px; max-width: 1200px; }
+/* min-width: 0 lets a wide table scroll in its own box instead of widening the page. */
+.content { flex: 1; min-width: 0; padding: 24px 32px; max-width: 1200px; }
 
 .toolbar {
   display: flex;

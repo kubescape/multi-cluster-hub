@@ -77,14 +77,21 @@ type Container struct {
 // Filter keeps the workload containers that match each field that is set.
 type Filter struct {
 	Cluster   string
-	Namespace string
+	Namespace string // ClusterWide keeps what has no namespace
 	Kind      string
 	Workload  string
 	Container string
 }
 
+// ClusterWide is the namespace filter of cluster-scoped resources. No namespace name has angle brackets.
+const ClusterWide = "<cluster-wide>"
+
+func (f Filter) keepsNamespace(namespace string) bool {
+	return f.Namespace == "" || f.Namespace == namespace || (f.Namespace == ClusterWide && namespace == "")
+}
+
 func (f Filter) keeps(w WorkloadVulnerabilities) bool {
-	return (f.Cluster == "" || f.Cluster == w.Cluster) && (f.Namespace == "" || f.Namespace == w.Namespace) &&
+	return (f.Cluster == "" || f.Cluster == w.Cluster) && f.keepsNamespace(w.Namespace) &&
 		(f.Kind == "" || f.Kind == w.Kind) && (f.Workload == "" || f.Workload == w.Workload) &&
 		(f.Container == "" || f.Container == w.Container)
 }

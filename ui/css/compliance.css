@@ -1,0 +1,46 @@
+/* Kubescape Hub — Compliance page: the framework picker, laid out like the filters beside it. */
+
+.framework-filter {
+  font-size: 12px;
+  color: var(--muted);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  position: relative;
+}
+.framework-filter summary {
+  font-size: 13.5px;
+  color: var(--text);
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #fff;
+  min-width: 170px;
+  cursor: pointer;
+}
+.picker-panel {
+  position: absolute;
+  z-index: 10;
+  margin-top: 4px;
+  padding: 8px 12px;
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(20, 16, 40, 0.15);
+  max-height: 50vh;
+  overflow: auto;
+  min-width: 220px;
+}
+.filters .picker-panel label {
+  display: flex;
+  flex-direction: row;
+  gap: 8px;
+  align-items: center;
+  margin-top: 4px;
+  color: var(--text);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+/* Many frameworks make the table wider than the page: it scrolls inside its own box. */
+#compliance-table-wrap { overflow-x: auto; }

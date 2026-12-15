@@ -5,6 +5,7 @@ import (
 	"math"
 	"net/http"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/kubescape/multi-cluster-hub/internal/extract"
@@ -66,6 +67,34 @@ func TestComplianceEndpointsAndMetrics(t *testing.T) {
 		want, ok := wantFrameworkScores[framework.Name]
 		if !ok || math.Abs(framework.Score-want) > 1e-10 {
 			t.Errorf("framework %q score = %v, want %v", framework.Name, framework.Score, want)
+		}
+	}
+
+	rec = call(handler, http.MethodGet, "/api/v1/compliance?framework=nsa&framework=MITRE", "")
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil || rec.Code != http.StatusOK ||
+		len(response.Items) != 1 || len(response.Items[0].Frameworks) != 2 ||
+		response.Items[0].Frameworks[0].Name != "MITRE" || response.Items[0].Frameworks[1].Name != "NSA" {
+		t.Errorf("GET /api/v1/compliance?framework=nsa&framework=MITRE = %d %s; want MITRE and NSA", rec.Code, rec.Body)
+	}
+	rec = call(handler, http.MethodGet, "/api/v1/compliance?namespace=%3Ccluster-wide%3E", "")
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"items":[]}` {
+		t.Errorf("GET /api/v1/compliance of cluster-scoped resources = %d %s; want no items", rec.Code, rec.Body)
+	}
+
+	rec = call(handler, http.MethodGet, "/api/v1/frameworks", "")
+	var frameworks struct {
+		Items []struct {
+			Name     string   `json:"name"`
+			Custom   bool     `json:"custom"`
+			Controls []string `json:"controls"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &frameworks); err != nil || rec.Code != http.StatusOK || len(frameworks.Items) != 15 {
+		t.Fatalf("GET /api/v1/frameworks = %d %s; want the 15 bundled frameworks", rec.Code, rec.Body)
+	}
+	for _, framework := range frameworks.Items {
+		if framework.Name == "NSA" && (framework.Custom || len(framework.Controls) != 26) {
+			t.Errorf("NSA = %+v; want a bundled framework with 26 controls", framework)
 		}
 	}
 

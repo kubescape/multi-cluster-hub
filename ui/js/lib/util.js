@@ -104,10 +104,14 @@ function query(params) {
 /* The filters that every list of workload data in the API takes. */
 var filterNames = ["cluster", "namespace", "kind", "workload", "container"];
 
+/* The API lists the namespace of cluster-scoped resources as "" and filters them by this name. */
+var clusterWide = "<cluster-wide>";
+
 /* Fills a select. A current value that is not among the values stays as an option. */
 function fillSelect(sel, values, current) {
   var el = $(sel);
   var allLabel = el.options[0].textContent;
+  values = values.map(function (v) { return v === "" ? clusterWide : v; });
   if (current && values.indexOf(current) < 0) values = values.concat(current);
   el.innerHTML = '<option value="">' + esc(allLabel) + "</option>" +
     values.map(function (v) { return '<option value="' + esc(v) + '">' + esc(v) + "</option>"; }).join("");
@@ -121,6 +125,11 @@ function countsPill(severity, counts) {
   var cls = counts.all > 0 ? "sev sev-" + severity : "sev sev-zero";
   return '<span class="' + cls + '" title="' + severity + ": " + counts.all + " in all, " +
     counts.relevant + ' relevant">' + counts.all + " / " + counts.relevant + "</span>";
+}
+
+/* A compliance score as every page shows it: one decimal at most. */
+function fmtScore(score) {
+  return Number(score.toFixed(1)) + "%";
 }
 
 function scoreCellClass(score) {

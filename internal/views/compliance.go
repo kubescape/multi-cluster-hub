@@ -114,7 +114,29 @@ func NewCompliance(index hub.Index, registry hub.Registry) (*Compliance, error) 
 	return compliance, nil
 }
 
-func (c *Compliance) Summaries(ctx context.Context, filter Filter) ([]ClusterCompliance, error) {
+// Framework is a framework of the bundled map with its control IDs, sorted.
+type Framework struct {
+	Name       string
+	ControlIDs []string
+}
+
+// Frameworks returns the bundled frameworks ordered by name.
+func (c *Compliance) Frameworks() []Framework {
+	frameworks := make([]Framework, 0, len(c.frameworks))
+	for _, framework := range c.frameworks {
+		frameworks = append(frameworks, Framework{Name: framework.name, ControlIDs: slices.Clone(framework.controlIDs)})
+	}
+	return frameworks
+}
+
+// Summaries scores the frameworks named in frameworks, matched in any case, or all of them when it is empty.
+func (c *Compliance) Summaries(ctx context.Context, filter Filter, frameworks []string) ([]ClusterCompliance, error) {
+	shown := c.frameworks
+	if len(frameworks) > 0 {
+		shown = slices.DeleteFunc(slices.Clone(c.frameworks), func(framework frameworkDefinition) bool {
+			return !slices.ContainsFunc(frameworks, func(name string) bool { return strings.EqualFold(name, framework.name) })
+		})
+	}
 	selected, err := c.selectedSummaries(ctx, filter)
 	if err != nil {
 		return nil, err
@@ -154,8 +176,8 @@ func (c *Compliance) Summaries(ctx context.Context, filter Filter) ([]ClusterCom
 			counts[id] = count
 		}
 
-		frameworkScores := make([]FrameworkScore, 0, len(c.frameworks))
-		for _, framework := range c.frameworks {
+		frameworkScores := make([]FrameworkScore, 0, len(shown))
+		for _, framework := range shown {
 			sum := 0.0
 			for _, id := range framework.controlIDs {
 				sum += frameworkControlScore(counts[id])

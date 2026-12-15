@@ -53,7 +53,7 @@ func TestComplianceIncludesConfigurationOnlyWorkloads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	clusters, err := compliance.Summaries(t.Context(), views.Filter{})
+	clusters, err := compliance.Summaries(t.Context(), views.Filter{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,10 +76,19 @@ func TestComplianceIncludesConfigurationOnlyWorkloads(t *testing.T) {
 			t.Errorf("framework %q score = %v, want %v", framework.Name, framework.Score, want)
 		}
 	}
-	if got, err := compliance.Summaries(t.Context(), views.Filter{Namespace: "missing"}); err != nil || len(got) != 0 {
+	if got, err := compliance.Summaries(t.Context(), views.Filter{Namespace: "missing"}, nil); err != nil || len(got) != 0 {
 		t.Errorf("Summaries() with an unmatched namespace = %+v, %v; want empty", got, err)
 	}
-	if got, err := compliance.Summaries(t.Context(), views.Filter{Cluster: "unknown"}); err != nil || len(got) != 0 {
+	if got, err := compliance.Summaries(t.Context(), views.Filter{Namespace: views.ClusterWide}, nil); err != nil || len(got) != 0 {
+		t.Errorf("Summaries() of cluster-scoped resources = %+v, %v; want empty: the sample has a namespace", got, err)
+	}
+	got, err := compliance.Summaries(t.Context(), views.Filter{Cluster: "prod"}, []string{"nsa", "MITRE", "missing"})
+	if err != nil || len(got) != 1 || len(got[0].Frameworks) != 2 ||
+		got[0].Frameworks[0].Name != "MITRE" || got[0].Frameworks[1].Name != "NSA" ||
+		math.Abs(got[0].Frameworks[1].Score-wantScores["NSA"]) > 1e-10 {
+		t.Errorf("Summaries() of MITRE and nsa = %+v, %v; want MITRE and NSA, in that order, with their scores", got, err)
+	}
+	if got, err := compliance.Summaries(t.Context(), views.Filter{Cluster: "unknown"}, nil); err != nil || len(got) != 0 {
 		t.Errorf("Summaries() with an unknown cluster = %+v, %v; want empty", got, err)
 	}
 

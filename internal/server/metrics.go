@@ -77,7 +77,7 @@ func hubGauges(ctx context.Context, registry hub.Registry, objects Objects, vuln
 			relevant.WithLabelValues(total.Cluster, severity).Set(float64(count.Relevant))
 		}
 	}
-	complianceTotals, err := compliance.Summaries(ctx, views.Filter{})
+	complianceTotals, err := compliance.Summaries(ctx, views.Filter{}, nil)
 	if err != nil {
 		return nil, err
 	}

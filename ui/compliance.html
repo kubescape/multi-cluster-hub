@@ -6,6 +6,7 @@
 <title>Kubescape Hub</title>
 <link rel="stylesheet" href="css/base.css">
 <link rel="stylesheet" href="css/components.css">
+<link rel="stylesheet" href="css/compliance.css">
 </head>
 <body data-page="compliance">
 
@@ -81,6 +82,16 @@
       <label>Workload
         <select id="compliance-filter-workload"><option value="">All workloads</option></select>
       </label>
+      <div class="framework-filter">
+        <span>Frameworks</span>
+        <details id="framework-picker">
+          <summary id="framework-picker-summary">All frameworks</summary>
+          <div class="picker-panel">
+            <button class="btn-link plain" type="button" id="framework-picker-all">Show all</button>
+            <div id="framework-picker-list"></div>
+          </div>
+        </details>
+      </div>
     </div>
     <div id="compliance-table-wrap"></div>
   </section>

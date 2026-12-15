@@ -74,7 +74,7 @@ function showWorkload(name, answer, clusters) {
       '<div class="score-line">Compliance: ' +
       (i.complianceScore === null
         ? '<span class="score-cell score-na">n/a</span>'
-        : '<span class="score-cell ' + scoreCellClass(i.complianceScore) + '">' + i.complianceScore + "%</span>") +
+        : '<span class="score-cell ' + scoreCellClass(i.complianceScore) + '">' + esc(fmtScore(i.complianceScore)) + "</span>") +
       "</div>" +
       (cl && cl.dataAsOf
         ? '<div class="card-sub">data as of ' + esc(fmtAgo(cl.dataAsOf)) + staleBadge(cl) + "</div>"
