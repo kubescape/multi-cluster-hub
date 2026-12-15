@@ -1,0 +1,45 @@
+/* Kubescape Hub — Clusters page and its dialogs. */
+
+.kinds { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.kinds[title] { cursor: help; }
+
+#objects-list { max-height: 50vh; overflow: auto; }
+
+/* ---------- empty state ---------- */
+
+.empty-state {
+  background: var(--panel-bg);
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  text-align: center;
+  padding: 48px 24px;
+  color: var(--muted);
+}
+.empty-state h2 { color: var(--text); margin: 12px 0 6px; }
+.empty-state p { max-width: 440px; margin: 0 auto 18px; font-size: 14px; }
+
+/* ---------- add and remove dialogs ---------- */
+
+.cred-row {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  font-size: 13px;
+  margin: 6px 0;
+}
+.cred-row span { color: var(--muted); width: 80px; flex-shrink: 0; }
+.cred-row code {
+  background: #f4f3fa;
+  padding: 3px 7px;
+  border-radius: 5px;
+  font-size: 12.5px;
+  word-break: break-all;
+}
+
+.check-label {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  font-size: 13.5px;
+  margin-top: 8px;
+}

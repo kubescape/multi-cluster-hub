@@ -1,0 +1,40 @@
+/* Kubescape Hub — REST API page. */
+
+.header-actions { display: flex; gap: 8px; align-items: center; }
+#api-endpoint-list { margin-bottom: 16px; }
+.endpoint-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  margin-bottom: 6px;
+  background: var(--panel-bg);
+  cursor: pointer;
+}
+.endpoint-row:hover { border-color: #b9b3e8; }
+.endpoint-row.active { border-color: #7c6bf2; box-shadow: 0 0 0 1px #7c6bf2; }
+.endpoint-row .ep-summary { font-size: 12.5px; color: var(--muted); margin-left: auto; }
+.method {
+  font-size: 11px;
+  font-weight: 700;
+  color: #1d7a43;
+  background: #dff3e6;
+  border-radius: 4px;
+  padding: 2px 7px;
+}
+.api-params { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
+.api-params label { font-size: 12.5px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
+.method-put, .method-post, .method-patch { color: #8a5a00; background: #fbeccb; }
+.method-delete { color: #a32020; background: #fbdede; }
+.api-tag { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 16px 0 6px; }
+.api-body { display: block; width: 100%; min-height: 110px; font-family: monospace; font-size: 13px; margin-top: 4px; }
+.api-params input, .api-params select {
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  width: 220px;
+}

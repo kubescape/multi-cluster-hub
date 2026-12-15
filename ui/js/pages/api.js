@@ -1,4 +1,4 @@
-/* Kubescape Hub UI — REST API explorer. It lists the operations of the hub's own OpenAPI
+/* Kubescape Hub UI — REST API page, an explorer. It lists the operations of the hub's own OpenAPI
  * document and sends them to the hub. It knows no endpoint that the document does not name. */
 
 var apiDoc = null; // the document, from api/v1/openapi.json
@@ -184,9 +184,6 @@ function pretty(text) {
   try { return JSON.stringify(JSON.parse(text), null, 2); } catch (e) { return text; }
 }
 
-/* register the route at eval time — app.js routes on DOMContentLoaded right after */
-routes.api = renderApiExplorer;
-
 function wireApiExplorer() {
   $("#api-copy-spec").addEventListener("click", function () {
     if (!apiYaml) return;
@@ -205,4 +202,5 @@ function wireApiExplorer() {
   });
 }
 
-document.addEventListener("DOMContentLoaded", wireApiExplorer);
+/* No refresh: the page sends only what the user asks. */
+startPage({ render: renderApiExplorer, wire: wireApiExplorer });

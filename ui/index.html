@@ -4,9 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kubescape Hub</title>
-<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/components.css">
+<link rel="stylesheet" href="css/clusters.css">
 </head>
-<body>
+<body data-page="clusters">
 
 <aside class="sidebar">
   <div class="brand">
@@ -24,12 +26,12 @@
   </div>
 
   <nav>
-    <a href="#/clusters" data-nav="clusters">Clusters</a>
-    <a href="#/vulnerabilities" data-nav="vulnerabilities">Vulnerabilities</a>
-    <a href="#/compliance" data-nav="compliance">Compliance</a>
-    <a href="#/workloads" data-nav="workloads">Workload detail</a>
-    <a href="#/api" data-nav="api">REST API</a>
-    <a href="#/settings" data-nav="settings">Settings</a>
+    <a href="./" data-nav="clusters">Clusters</a>
+    <a href="vulnerabilities.html" data-nav="vulnerabilities">Vulnerabilities</a>
+    <a href="compliance.html" data-nav="compliance">Compliance</a>
+    <a href="workload.html" data-nav="workload">Workload detail</a>
+    <a href="api.html" data-nav="api">REST API</a>
+    <a href="settings.html" data-nav="settings">Settings</a>
   </nav>
 
   <div class="sidebar-links">
@@ -59,8 +61,7 @@
     </label>
   </div>
 
-  <!-- ===================== Clusters ===================== -->
-  <section id="page-clusters" class="page">
+  <section class="page">
     <header class="page-header">
       <div>
         <h1>Clusters</h1>
@@ -81,170 +82,6 @@
          <strong>Add cluster</strong> to generate credentials and a Helm
          command that installs the Kubescape synchronizer in your cluster.</p>
       <button class="btn btn-primary" id="btn-add-cluster-empty">+ Add cluster</button>
-    </div>
-  </section>
-
-  <!-- ===================== Vulnerabilities ===================== -->
-  <section id="page-vulnerabilities" class="page hidden">
-    <header class="page-header">
-      <div>
-        <h1>Vulnerabilities</h1>
-        <p class="data-asof" id="vuln-asof"></p>
-      </div>
-    </header>
-    <p class="hint">One row per container. Each count is <em>all / relevant</em>: all the
-      vulnerabilities of the severity, and those in code that was loaded at runtime.</p>
-
-    <div class="filters">
-      <label>Cluster
-        <select id="vuln-filter-cluster"><option value="">All clusters</option></select>
-      </label>
-      <label>Namespace
-        <select id="vuln-filter-namespace"><option value="">All namespaces</option></select>
-      </label>
-      <label>Kind
-        <select id="vuln-filter-kind"><option value="">All kinds</option></select>
-      </label>
-      <label>Workload
-        <select id="vuln-filter-workload"><option value="">All workloads</option></select>
-      </label>
-      <label>Container
-        <select id="vuln-filter-container"><option value="">All containers</option></select>
-      </label>
-    </div>
-
-    <div class="cards-row" id="vuln-cluster-cards"></div>
-
-    <div class="filters">
-      <label>Severity
-        <select id="vuln-filter-severity">
-          <option value="">Any severity</option>
-          <option value="critical">Has Critical</option>
-          <option value="high">Has High</option>
-          <option value="medium">Has Medium</option>
-          <option value="low">Has Low</option>
-          <option value="negligible">Has Negligible</option>
-          <option value="unknown">Has Unknown</option>
-        </select>
-      </label>
-    </div>
-
-    <div id="vuln-table-wrap"></div>
-  </section>
-
-  <!-- ===================== Compliance ===================== -->
-  <section id="page-compliance" class="page hidden">
-    <header class="page-header">
-      <div>
-        <h1>Compliance</h1>
-        <p class="data-asof" id="compliance-asof"></p>
-      </div>
-    </header>
-    <p class="hint">Configuration-scan scores per framework. Higher is better.</p>
-    <div class="filters">
-      <label>Cluster
-        <select id="compliance-filter-cluster"><option value="">All clusters</option></select>
-      </label>
-      <label>Namespace
-        <select id="compliance-filter-namespace"><option value="">All namespaces</option></select>
-      </label>
-      <label>Kind
-        <select id="compliance-filter-kind"><option value="">All kinds</option></select>
-      </label>
-      <label>Workload
-        <select id="compliance-filter-workload"><option value="">All workloads</option></select>
-      </label>
-    </div>
-    <div id="compliance-table-wrap"></div>
-  </section>
-
-  <!-- ===================== Workload detail ===================== -->
-  <section id="page-workloads" class="page hidden">
-    <header class="page-header">
-      <div>
-        <h1>Workload detail</h1>
-        <p class="data-asof" id="workload-asof"></p>
-      </div>
-    </header>
-    <p class="hint">One workload in every cluster that runs it. Each count is <em>all / relevant</em>.
-      <em>Summary</em> and <em>Full details</em> open the objects that the cluster synced.</p>
-
-    <div class="filters">
-      <label>Workload
-        <select id="workload-filter-workload"><option value="">Choose a workload</option></select>
-      </label>
-      <label>Cluster
-        <select id="workload-filter-cluster"><option value="">All clusters</option></select>
-      </label>
-      <label>Namespace
-        <select id="workload-filter-namespace"><option value="">All namespaces</option></select>
-      </label>
-      <label>Kind
-        <select id="workload-filter-kind"><option value="">All kinds</option></select>
-      </label>
-      <label>Container
-        <select id="workload-filter-container"><option value="">All containers</option></select>
-      </label>
-    </div>
-
-    <div id="workload-detail-wrap"></div>
-  </section>
-
-  <!-- ===================== REST API ===================== -->
-  <section id="page-api" class="page hidden">
-    <header class="page-header">
-      <div>
-        <h1>REST API</h1>
-      </div>
-      <div class="header-actions">
-        <button class="btn" id="api-copy-spec">Copy OpenAPI YAML</button>
-        <button class="btn btn-primary" id="api-download-spec">Download openapi.yaml</button>
-      </div>
-    </header>
-    <p class="hint">The API of this hub, as its specification at
-      <code>GET /api/v1/openapi.yaml</code> describes it. Pick an operation and send it:
-      the request goes to this hub with your token, and changes what it changes.</p>
-    <p class="form-error hidden" id="api-error"></p>
-    <div id="api-endpoint-list"></div>
-    <div id="api-endpoint-detail" class="panel"></div>
-  </section>
-
-  <!-- ===================== Settings ===================== -->
-  <section id="page-settings" class="page hidden">
-    <header class="page-header">
-      <div>
-        <h1>Settings</h1>
-        <p class="data-asof" id="settings-asof"></p>
-      </div>
-    </header>
-
-    <div class="panel">
-      <h2>Hub external address</h2>
-      <p class="hint">Address that member clusters use to reach this hub: a host
-        with an optional scheme, port and path prefix. It goes into the
-        <em>Add cluster</em> Helm command. <span id="settings-addr-source"></span></p>
-      <form id="settings-form" class="settings-form">
-        <input type="text" id="settings-address" placeholder="https://hub.example.com">
-        <button class="btn btn-primary" type="submit">Save</button>
-        <span id="settings-saved" class="saved-note hidden">Saved</span>
-      </form>
-      <p class="form-error hidden" id="settings-error"></p>
-    </div>
-
-    <div class="panel">
-      <h2>API token</h2>
-      <p class="hint">One token protects this UI, the REST API and <code>/metrics</code>.
-        Tools send it as <code>Authorization: Bearer &lt;token&gt;</code>. The hub keeps
-        only a hash of it, so it cannot show the token. A change signs out every
-        other browser and tool. Copy the new token before you leave this page.</p>
-      <form id="token-form" class="settings-form">
-        <input type="text" id="token-new" placeholder="New token, at least 16 characters" autocomplete="off">
-        <button class="btn" type="button" id="token-generate">Generate</button>
-        <button class="btn btn-primary" type="submit">Change token</button>
-        <span id="token-saved" class="saved-note hidden">Changed</span>
-      </form>
-      <p class="form-error hidden" id="token-error"></p>
-      <p><button class="btn" id="token-sign-out">Sign out of this browser</button></p>
     </div>
   </section>
 
@@ -386,7 +223,10 @@
   </div>
 </div>
 
-<script src="js/app.js"></script>
-<script src="js/api-explorer.js"></script>
+<script src="js/lib/util.js"></script>
+<script src="js/lib/hub.js"></script>
+<script src="js/lib/page.js"></script>
+<script src="js/lib/raw-dialog.js"></script>
+<script src="js/pages/clusters.js"></script>
 </body>
 </html>

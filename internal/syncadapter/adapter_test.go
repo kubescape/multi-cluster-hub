@@ -1011,7 +1011,7 @@ func TestHubBehindAPathPrefix(t *testing.T) {
 	defer conn.Close()
 	eventually(t, "the cluster is connected", func() bool { return s.cluster(t, account).Connected })
 
-	for _, path := range []string{"/ks-multi-hub/api/v1/clusters", "/ks-multi-hub/", "/ks-multi-hub/js/app.js"} {
+	for _, path := range []string{"/ks-multi-hub/api/v1/clusters", "/ks-multi-hub/", "/ks-multi-hub/workload.html", "/ks-multi-hub/js/lib/hub.js"} {
 		response := apiCall(t, http.MethodGet, gateway.URL+path, "")
 		response.Body.Close()
 		if response.StatusCode != http.StatusOK {

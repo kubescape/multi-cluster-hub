@@ -40,8 +40,9 @@ func TestServesTheUI(t *testing.T) {
 		contains    string
 	}{
 		{path: "/", contentType: "text/html", contains: "<title>Kubescape Hub</title>"},
-		{path: "/js/app.js", contentType: "text/javascript", contains: "api/v1/clusters"},
-		{path: "/css/style.css", contentType: "text/css", contains: ".badge"},
+		{path: "/workload.html", contentType: "text/html", contains: "js/pages/workload.js"},
+		{path: "/js/pages/clusters.js", contentType: "text/javascript", contains: "api/v1/clusters"},
+		{path: "/css/components.css", contentType: "text/css", contains: ".badge"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.path, func(t *testing.T) {

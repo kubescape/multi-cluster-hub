@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kubescape Hub</title>
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/components.css">
+<link rel="stylesheet" href="css/workload.css">
+</head>
+<body data-page="workload">
+
+<aside class="sidebar">
+  <div class="brand">
+    <!-- inline shield logo -->
+    <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true">
+      <path d="M12 2 L21 5.5 V11 C21 16.5 17.3 20.6 12 22 C6.7 20.6 3 16.5 3 11 V5.5 Z"
+            fill="#7c6bf2"/>
+      <path d="M8.2 11.8 L11 14.6 L16 9" fill="none" stroke="#fff"
+            stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <div>
+      <div class="brand-name">Kubescape Hub</div>
+      <div class="brand-sub">multi-cluster data plane</div>
+    </div>
+  </div>
+
+  <nav>
+    <a href="./" data-nav="clusters">Clusters</a>
+    <a href="vulnerabilities.html" data-nav="vulnerabilities">Vulnerabilities</a>
+    <a href="compliance.html" data-nav="compliance">Compliance</a>
+    <a href="workload.html" data-nav="workload">Workload detail</a>
+    <a href="api.html" data-nav="api">REST API</a>
+    <a href="settings.html" data-nav="settings">Settings</a>
+  </nav>
+
+  <div class="sidebar-links">
+    <a href="https://github.com/kubescape/kubescape" target="_blank" rel="noopener noreferrer">Kubescape on GitHub &#8599;</a>
+    <a href="https://kubescape.io/docs/" target="_blank" rel="noopener noreferrer">Kubescape docs &#8599;</a>
+  </div>
+
+  <div class="sidebar-footer">
+    <span class="dot dot-ok"></span> hub: read-only view<br>
+    single tenant &middot; latest state only
+  </div>
+</aside>
+
+<main class="content">
+
+  <div class="toolbar" id="toolbar">
+    <button class="btn" id="refresh-now" title="Load the data of this page again">&#8635; Refresh</button>
+    <label id="refresh-label">Auto refresh
+      <select id="refresh-interval">
+        <option value="0">Off</option>
+        <option value="5">5s</option>
+        <option value="10">10s</option>
+        <option value="30">30s</option>
+        <option value="60">1m</option>
+        <option value="300">5m</option>
+      </select>
+    </label>
+  </div>
+
+  <section class="page">
+    <header class="page-header">
+      <div>
+        <h1>Workload detail</h1>
+        <p class="data-asof" id="workload-asof"></p>
+      </div>
+    </header>
+    <p class="hint">One workload in every cluster that runs it. Each count is <em>all / relevant</em>.
+      <em>Summary</em> and <em>Full details</em> open the objects that the cluster synced.</p>
+
+    <div class="filters">
+      <label>Workload
+        <select id="workload-filter-workload"><option value="">Choose a workload</option></select>
+      </label>
+      <label>Cluster
+        <select id="workload-filter-cluster"><option value="">All clusters</option></select>
+      </label>
+      <label>Namespace
+        <select id="workload-filter-namespace"><option value="">All namespaces</option></select>
+      </label>
+      <label>Kind
+        <select id="workload-filter-kind"><option value="">All kinds</option></select>
+      </label>
+      <label>Container
+        <select id="workload-filter-container"><option value="">All containers</option></select>
+      </label>
+    </div>
+
+    <div id="workload-detail-wrap"></div>
+  </section>
+
+</main>
+
+<!-- ===================== Raw object dialog ===================== -->
+<div class="modal-backdrop hidden" id="modal-raw">
+  <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="modal-raw-title">
+    <h2 id="modal-raw-title"></h2>
+    <p class="hint"><code id="raw-endpoint"></code></p>
+    <p class="form-error hidden" id="raw-error"></p>
+    <pre class="helm-cmd raw-yaml" id="raw-yaml"></pre>
+    <div class="modal-actions">
+      <button class="btn" id="raw-download-yaml">Download YAML</button>
+      <button class="btn" id="raw-download-json">Download JSON</button>
+      <button class="btn" id="raw-copy">Copy YAML</button>
+      <button class="btn btn-primary" data-close-modal>Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== Hub token dialog (last, so it opens above the others) ===================== -->
+<div class="modal-backdrop hidden" id="modal-token" data-stay-open>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-token-title">
+    <h2 id="modal-token-title">Hub token</h2>
+    <p id="token-dialog-intro"></p>
+    <form id="token-dialog-form">
+      <label class="modal-label">Token
+        <input type="password" id="token-dialog-input" autocomplete="off">
+      </label>
+      <p class="form-error hidden" id="token-dialog-error"></p>
+      <div class="modal-actions">
+        <button class="btn hidden" type="button" id="token-dialog-generate">Generate</button>
+        <button class="btn btn-primary" type="submit" id="token-dialog-submit">Continue</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script src="js/lib/util.js"></script>
+<script src="js/lib/hub.js"></script>
+<script src="js/lib/page.js"></script>
+<script src="js/lib/raw-dialog.js"></script>
+<script src="js/pages/workload.js"></script>
+</body>
+</html>
