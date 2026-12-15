@@ -18,9 +18,6 @@ import (
 	"github.com/kubescape/synchronizer/utils"
 )
 
-// touchInterval limits how often a busy connection updates the cluster's last-seen time.
-const touchInterval = 10 * time.Second
-
 // emptyObject is the base of every request for an object: the cluster then sends the whole
 // object. Without a base it may send a patch against a copy the hub does not have, or nothing.
 var emptyObject = []byte(`{}`)
@@ -48,7 +45,6 @@ type Adapter struct {
 	opts       Options
 	client     domain.ClientIdentifier
 	callbacks  domain.Callbacks
-	lastTouch  time.Time
 	stopPasses context.CancelFunc
 }
 
@@ -80,7 +76,6 @@ func (a *Adapter) Start(ctx context.Context) error {
 	if closeConnection == nil {
 		closeConnection = func() {}
 	}
-	a.lastTouch = time.Now()
 	if err := a.registry.Connect(ctx, a.cluster(), a.client.ConnectionId, closeConnection); err != nil {
 		return err
 	}
@@ -238,18 +233,6 @@ func (a *Adapter) Stop(ctx context.Context) error {
 	return a.registry.Disconnect(ctx, a.cluster(), a.client.ConnectionId)
 }
 
-// heard records that the cluster sent a message.
-func (a *Adapter) heard(ctx context.Context) {
-	if time.Since(a.lastTouch) < touchInterval {
-		return
-	}
-	a.lastTouch = time.Now()
-	if err := a.registry.Touch(ctx, a.cluster()); err != nil {
-		logger.L().Warning("cannot record that a cluster was heard from",
-			helpers.String("account", a.client.Account), helpers.Error(err))
-	}
-}
-
 func (a *Adapter) IsRelated(_ context.Context, id domain.ClientIdentifier) bool {
 	return id.Account == a.client.Account && id.Cluster == a.client.Cluster
 }
@@ -267,7 +250,6 @@ func (a *Adapter) key(id domain.KindName) (hub.ObjectKey, error) {
 }
 
 func (a *Adapter) PutObject(ctx context.Context, id domain.KindName, _ string, object []byte) error {
-	a.heard(ctx)
 	key, err := a.key(id)
 	if err != nil {
 		return err
@@ -280,7 +262,6 @@ func (a *Adapter) PutObject(ctx context.Context, id domain.KindName, _ string, o
 }
 
 func (a *Adapter) DeleteObject(ctx context.Context, id domain.KindName) error {
-	a.heard(ctx)
 	key, err := a.key(id)
 	if err != nil {
 		return err
@@ -290,7 +271,6 @@ func (a *Adapter) DeleteObject(ctx context.Context, id domain.KindName) error {
 
 // VerifyObject asks the cluster for an object that the hub lacks or holds in another version.
 func (a *Adapter) VerifyObject(ctx context.Context, id domain.KindName, checksum string) error {
-	a.heard(ctx)
 	key, err := a.key(id)
 	if err != nil {
 		return err
@@ -307,7 +287,6 @@ func (a *Adapter) VerifyObject(ctx context.Context, id domain.KindName, checksum
 
 // PatchObject applies a change, and asks for the object when the result is not what the cluster has.
 func (a *Adapter) PatchObject(ctx context.Context, id domain.KindName, checksum string, patch []byte) error {
-	a.heard(ctx)
 	key, err := a.key(id)
 	if err != nil {
 		return err

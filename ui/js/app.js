@@ -30,17 +30,21 @@ function fmtAgo(iso) {
   return Math.round(hrs / 24) + " d ago";
 }
 
-function isStaleData(iso) {
-  if (!iso) return true;
-  return Date.now() - new Date(iso).getTime() > 60 * 60 * 1000; // > 1 hour old
+/* A cluster is stale when the hub has not heard from it for over an hour. The API leaves this rule
+ * to the page. A cluster that was never seen has no data, and so is not stale. */
+function isStale(lastSeen) {
+  return !!lastSeen && Date.now() - new Date(lastSeen).getTime() > 60 * 60 * 1000;
 }
 
 function statusBadge(status) {
   return '<span class="badge badge-' + esc(status.toLowerCase()) + '">' + esc(status) + "</span>";
 }
 
-function staleBadge(iso) {
-  return isStaleData(iso) ? '<span class="badge badge-stale-data">stale data</span>' : "";
+/* The badge of a cluster, from the API's lastSeen. */
+function staleBadge(cluster) {
+  if (!cluster || !isStale(cluster.lastSeen)) return "";
+  return '<span class="badge badge-stale-data" title="Not heard from for over an hour; last seen ' +
+    esc(fmtTime(cluster.lastSeen)) + '">stale</span>';
 }
 
 function copyText(text) {
@@ -69,7 +73,7 @@ function setAsOf(elId, clusters) {
     if (c.dataAsOf && (!latest || c.dataAsOf > latest)) latest = c.dataAsOf;
   });
   $("#" + elId).innerHTML = latest
-    ? "data as of " + esc(fmtTime(latest)) + " (" + esc(fmtAgo(latest)) + ")" + staleBadge(latest)
+    ? "data as of " + esc(fmtTime(latest)) + " (" + esc(fmtAgo(latest)) + ")"
     : "no data received yet";
 }
 
@@ -235,9 +239,9 @@ function showClusters(clusters) {
     return "<tr>" +
       "<td><strong>" + esc(c.name) + "</strong></td>" +
       "<td>" + statusBadge(c.status) + "</td>" +
-      "<td title='" + esc(fmtTime(c.lastSeen)) + "'>" + esc(fmtAgo(c.lastSeen)) + "</td>" +
+      "<td title='" + esc(fmtTime(c.lastSeen)) + "'>" + esc(fmtAgo(c.lastSeen)) + staleBadge(c) + "</td>" +
       (c.dataAsOf
-        ? "<td title='" + esc(fmtTime(c.dataAsOf)) + "'>" + esc(fmtAgo(c.dataAsOf)) + staleBadge(c.dataAsOf) + "</td>"
+        ? "<td title='" + esc(fmtTime(c.dataAsOf)) + "'>" + esc(fmtAgo(c.dataAsOf)) + "</td>"
         : "<td>—</td>") +
       "<td>" + c.objectCount.toLocaleString() + "</td>" +
       kindsCell(c, index) +
@@ -567,7 +571,7 @@ function renderVulnerabilities() {
 function showVulnCards(totals, clusters) {
   $("#vuln-cluster-cards").innerHTML = totals.map(function (t) {
     var asOf = clusters[t.cluster] && clusters[t.cluster].dataAsOf;
-    return '<div class="card"><h3>' + esc(t.cluster) + (asOf ? staleBadge(asOf) : "") + "</h3>" +
+    return '<div class="card"><h3>' + esc(t.cluster) + staleBadge(clusters[t.cluster]) + "</h3>" +
       '<div class="sev-line">' +
       severities.map(function (s) { return countsPill(s, t[s]); }).join("") + "</div>" +
       (asOf ? '<div class="card-sub">data as of ' + esc(fmtAgo(asOf)) + "</div>" : "") + "</div>";
@@ -600,7 +604,7 @@ function showVulnTable(rows, clusters) {
         return '<tr class="clickable" data-workload="' + esc(r.workload) + '" title="Open workload detail">' +
           "<td><strong>" + esc(r.workload) + "</strong></td>" +
           "<td>" + esc(r.kind) + "</td>" +
-          "<td>" + esc(r.cluster) + (cl && cl.dataAsOf ? staleBadge(cl.dataAsOf) : "") + "</td>" +
+          "<td>" + esc(r.cluster) + staleBadge(cl) + "</td>" +
           "<td>" + esc(r.namespace) + "</td>" +
           '<td title="' + esc(r.image) + '">' + esc(r.container) + "</td>" +
           severities.map(function (s) { return "<td>" + countsPill(s, r[s]) + "</td>"; }).join("") +
@@ -700,7 +704,7 @@ function showComplianceTable(rows, clusters, filters) {
               esc(Number(score.toFixed(1))) + "%</div></td>";
         }).join("") +
         "<td>" + (cluster && cluster.dataAsOf
-          ? esc(fmtAgo(cluster.dataAsOf)) + staleBadge(cluster.dataAsOf)
+          ? esc(fmtAgo(cluster.dataAsOf)) + staleBadge(cluster)
           : "—") + "</td></tr>";
     }).join("") +
     "</tbody></table>";
@@ -794,7 +798,7 @@ function showWorkload(name, answer, clusters) {
         : '<span class="score-cell ' + scoreCellClass(i.complianceScore) + '">' + i.complianceScore + "%</span>") +
       "</div>" +
       (cl && cl.dataAsOf
-        ? '<div class="card-sub">data as of ' + esc(fmtAgo(cl.dataAsOf)) + staleBadge(cl.dataAsOf) + "</div>"
+        ? '<div class="card-sub">data as of ' + esc(fmtAgo(cl.dataAsOf)) + staleBadge(cl) + "</div>"
         : "") +
       "</div>";
   }).join("") + "</div>";

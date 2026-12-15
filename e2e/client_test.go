@@ -518,6 +518,68 @@ func TestEachClusterPassesAtItsOwnInterval(t *testing.T) {
 	}
 }
 
+// receivedSince returns the events of the messages the hub received after since.
+func (l *messageLog) receivedSince(t *testing.T, since time.Time) []domain.Event {
+	t.Helper()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var events []domain.Event
+	for line := range strings.Lines(string(l.lines)) {
+		var record struct {
+			Time      time.Time      `json:"time"`
+			Direction string         `json:"direction"`
+			Message   domain.Generic `json:"message"`
+		}
+		if err := json.Unmarshal([]byte(line), &record); err != nil {
+			t.Fatal(err)
+		}
+		if record.Direction == "received" && record.Time.After(since) && record.Message.Event != nil {
+			events = append(events, *record.Message.Event)
+		}
+	}
+	return events
+}
+
+// A connected cluster in which nothing changes sends only pings, every 50 seconds.
+// They keep its last-seen time current.
+func TestPingsKeepAnIdleClusterSeen(t *testing.T) {
+	namespace := newNamespace(t, "hub-e2e-idle")
+	createConfigMap(t, namespace, "kept")
+	messages := &messageLog{}
+	local := startLocalHubWithPasses(t, 0, 0, messages)
+	cluster := local.addCluster(t, "idle", namespace)
+	cluster.startClient(t)
+	cluster.holds(t, "kept", map[string]string{"key": "1"})
+	// Past the throttle of 10 seconds and the traffic of the connect.
+	time.Sleep(12 * time.Second)
+	idle := time.Now()
+
+	deadline := idle.Add(70 * time.Second)
+	for {
+		seen, err := local.registry.Get(t.Context(), cluster.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if seen.LastSeen.After(idle) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("last seen stayed at %v on an idle connection", seen.LastSeen)
+		}
+		time.Sleep(time.Second)
+	}
+	events := messages.receivedSince(t, idle)
+	for _, event := range events {
+		if event != domain.EventPing {
+			t.Errorf("the idle cluster sent %v; the test needs a connection with pings only", events)
+			break
+		}
+	}
+	if len(events) == 0 {
+		t.Error("the hub received no ping, so something else moved last seen")
+	}
+}
+
 // A hub that lost every object of a cluster gets them all again at a reconnect,
 // when the client announces nothing on its own. The hub asks for the config maps,
 // reads the kinds the cluster syncs in the config map of its synchronizer, and

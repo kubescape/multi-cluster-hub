@@ -82,7 +82,7 @@ func routes(opts Options) []route {
 			_, _ = w.Write([]byte("ok"))
 		})},
 		{"GET " + v3.ServiceDiscoveryPathV3, serviceDiscovery(opts.Settings)},
-		{"GET " + synchronizerPath, syncAuth(opts.Credentials, opts.Registry, syncHandler(opts.NewSyncAdapter, messages))},
+		{"GET " + synchronizerPath, syncAuth(opts.Credentials, opts.Registry, syncHandler(opts.NewSyncAdapter, opts.Registry, messages))},
 		{"GET /api/v1/token", getHubTokenStatus(opts.HubToken)},
 		{setTokenRoute, setHubToken(opts.HubToken)},
 		{"GET /api/v1/settings", getSettings(opts.Settings)},

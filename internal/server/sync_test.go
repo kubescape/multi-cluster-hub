@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -168,6 +170,68 @@ func TestSyncObjectReachesTheIngester(t *testing.T) {
 			t.Fatal("the object did not reach the hub's ingester")
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// touchCounter is the real registry. It counts the calls of Touch.
+type touchCounter struct {
+	hub.Registry
+	touches atomic.Int32
+}
+
+func (r *touchCounter) Touch(ctx context.Context, id hub.ClusterID) error {
+	r.touches.Add(1)
+	return r.Registry.Touch(ctx, id)
+}
+
+// The server core drops a ping before the adapter, so the handler records it. A burst counts once.
+func TestSyncPingsMoveLastSeen(t *testing.T) {
+	s := newStores(t)
+	adapter, _ := hubAdapter(t, s)
+	registry := &touchCounter{Registry: s.registry}
+	hubServer := httptest.NewServer(NewHandler(Options{
+		Credentials: s.credentials, Registry: registry, NewSyncAdapter: func() adapters.Adapter { return adapter },
+	}))
+	t.Cleanup(hubServer.Close)
+	conn, err := dialSync(t.Context(), hubServer.URL, s.account, s.accessKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	cluster := func() hub.Cluster {
+		t.Helper()
+		got, err := s.registry.Get(t.Context(), hub.ClusterID(s.account))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	deadline := time.Now().Add(waitTimeout)
+	for !cluster().Connected {
+		if time.Now().After(deadline) {
+			t.Fatal("the cluster did not connect")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	connected := cluster().LastSeen
+	time.Sleep(5 * time.Millisecond)
+
+	ping := domain.EventPing
+	send(t, conn, domain.Generic{Event: &ping, MsgId: "1"})
+	deadline = time.Now().Add(waitTimeout)
+	for registry.touches.Load() == 0 || !cluster().LastSeen.After(connected) {
+		if time.Now().After(deadline) {
+			t.Fatalf("after a ping: %d touches, last seen %v, connected %v", registry.touches.Load(), cluster().LastSeen, connected)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	for i := range 40 {
+		send(t, conn, domain.Generic{Event: &ping, MsgId: fmt.Sprint("ping-", i)})
+	}
+	time.Sleep(200 * time.Millisecond)
+	if got := registry.touches.Load(); got != 1 {
+		t.Errorf("a ping and a burst of 40 more touched the registry %d times, want 1", got)
 	}
 }
 

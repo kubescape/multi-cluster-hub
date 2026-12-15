@@ -7,6 +7,7 @@ import (
 	"github.com/gobwas/ws"
 	"github.com/kubescape/go-logger"
 	"github.com/kubescape/go-logger/helpers"
+	"github.com/kubescape/multi-cluster-hub/internal/hub"
 	"github.com/kubescape/synchronizer/adapters"
 	"github.com/kubescape/synchronizer/core"
 	"github.com/kubescape/synchronizer/utils"
@@ -16,7 +17,8 @@ import (
 // with an adapter of its own. It is a port of synchronizationHandler in the
 // synchronizer's cmd/server, which is not exported. It must run behind syncAuth,
 // which provides the client identity. With messages set, the debug mode is on.
-func syncHandler(newAdapter func() adapters.Adapter, messages *messageLog) http.Handler {
+// Whatever arrives on the connection, pings included, counts as hearing from the cluster.
+func syncHandler(newAdapter func() adapters.Adapter, registry hub.Registry, messages *messageLog) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, _, _, err := ws.UpgradeHTTP(r, w)
 		if err != nil {
@@ -27,6 +29,7 @@ func syncHandler(newAdapter func() adapters.Adapter, messages *messageLog) http.
 		if messages != nil {
 			conn = messages.tap(conn, id)
 		}
+		conn = newHeardConn(r.Context(), conn, registry, hub.ClusterID(id.Account))
 		defer conn.Close()
 
 		// The adapter ends this connection through the closer, for example when a newer one replaces it.

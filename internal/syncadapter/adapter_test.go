@@ -401,6 +401,28 @@ func TestAdapterReportsItsConnection(t *testing.T) {
 	}
 }
 
+// The sync handler records when a cluster was heard from; the adapter's messages leave it alone.
+func TestAdapterLeavesLastSeenToTheHandler(t *testing.T) {
+	adapter, ctx, cluster, s := newAdapter(t, newRecordingIngester())
+	if err := adapter.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = adapter.Stop(ctx) })
+	connected := s.cluster(t, cluster).LastSeen
+	time.Sleep(5 * time.Millisecond)
+
+	id := domain.KindName{Kind: &configMaps, Namespace: "default", Name: "a"}
+	if err := adapter.PutObject(ctx, id, "", []byte(`{"metadata":{"name":"a"}}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := adapter.DeleteObject(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.cluster(t, cluster).LastSeen; !got.Equal(connected) {
+		t.Errorf("the adapter moved LastSeen from %v to %v", connected, got)
+	}
+}
+
 func TestAdapterOfAnUnregisteredClusterDoesNotStart(t *testing.T) {
 	s := newStores(t)
 	ctx := identityContext(t, "unregistered", "prod")
