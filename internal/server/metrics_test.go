@@ -63,7 +63,7 @@ func TestMetrics(t *testing.T) {
 	}
 	handler := NewHandler(Options{
 		Registry: s.registry, Objects: ingester, Compliance: compliance,
-		Vulnerabilities: views.NewVulnerabilities(index, s.registry),
+		Vulnerabilities: views.NewVulnerabilities(index, s.registry), HubToken: s.tokens,
 	})
 
 	rec := call(handler, http.MethodGet, "/metrics", "")

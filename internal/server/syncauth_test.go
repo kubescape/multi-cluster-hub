@@ -14,11 +14,12 @@ import (
 )
 
 // testStores are real stores on a fresh SQLite file, with the cluster "prod"
-// registered and an access key issued for it.
+// registered, an access key issued for it, and testHubToken set.
 type testStores struct {
 	credentials *sqlstore.CredentialStore
 	registry    *sqlstore.Registry
 	settings    *sqlstore.Settings
+	tokens      *sqlstore.HubToken
 	db          *sql.DB
 	account     string
 	accessKey   string
@@ -49,7 +50,7 @@ func newStores(t *testing.T) testStores {
 	}
 	return testStores{
 		credentials: credentials, registry: registry, settings: sqlstore.NewSettings(db, "https://hub.example.com"),
-		db: db, account: string(cluster.ID), accessKey: accessKey,
+		tokens: setHubTokenOn(t, db), db: db, account: string(cluster.ID), accessKey: accessKey,
 	}
 }
 

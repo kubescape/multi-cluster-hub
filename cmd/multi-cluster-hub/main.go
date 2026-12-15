@@ -117,6 +117,12 @@ func main() {
 		logger.L().Warning("debug mode: every sync message is written to a file", helpers.String("path", cfg.SyncDebugLogPath))
 	}
 	logger.L().Info("hub started", helpers.String("address", listener.Addr().String()))
+	hubToken := sqlstore.NewHubToken(db)
+	if set, err := hubToken.IsSet(ctx); err != nil {
+		logger.L().Fatal("read the hub token", helpers.Error(err))
+	} else if !set {
+		logger.L().Warning("the hub has no token yet: the first visitor of the UI sets it")
+	}
 	adapterOptions := syncadapter.Options{
 		PassInterval: time.Duration(cfg.ReconcileInterval),
 		Sweep: func(ctx context.Context, cluster hub.ClusterID) error {
@@ -128,16 +134,18 @@ func main() {
 		},
 	}
 	handler := server.NewHandler(server.Options{
-		Settings:        sqlstore.NewSettings(db, cfg.ExternalAddress),
-		Credentials:     sqlstore.NewCredentialStore(db),
-		Registry:        registry,
-		Objects:         ingester,
-		Ingester:        ingester,
-		Compliance:      compliance,
-		Vulnerabilities: vulnerabilities,
-		Workloads:       workloads,
-		NewSyncAdapter:  func() adapters.Adapter { return syncadapter.New(ingester, registry, adapterOptions) },
-		SyncMessageLog:  syncMessageLog,
+		Settings:            sqlstore.NewSettings(db, cfg.ExternalAddress),
+		Credentials:         sqlstore.NewCredentialStore(db),
+		Registry:            registry,
+		Objects:             ingester,
+		Ingester:            ingester,
+		Compliance:          compliance,
+		Vulnerabilities:     vulnerabilities,
+		Workloads:           workloads,
+		HubToken:            hubToken,
+		MetricsWithoutToken: cfg.MetricsWithoutToken,
+		NewSyncAdapter:      func() adapters.Adapter { return syncadapter.New(ingester, registry, adapterOptions) },
+		SyncMessageLog:      syncMessageLog,
 	})
 	if err := server.Run(ctx, listener, handler); err != nil {
 		logger.L().Fatal("hub stopped", helpers.Error(err))

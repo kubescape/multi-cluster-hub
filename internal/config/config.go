@@ -59,6 +59,8 @@ type Config struct {
 	// SyncDebugLogPath turns the debug mode on: the hub appends every sync message
 	// it receives and sends to this file. Empty means off.
 	SyncDebugLogPath string `json:"syncDebugLogPath"`
+	// MetricsWithoutToken opens /metrics to callers without the hub token.
+	MetricsWithoutToken bool `json:"metricsWithoutToken"`
 }
 
 // ObjectStore is the S3 bucket that holds the objects of the member clusters.

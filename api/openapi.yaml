@@ -360,6 +360,53 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
 
+  /api/v1/token:
+    get:
+      tags: [settings]
+      operationId: getTokenStatus
+      summary: Whether the hub has a token.
+      description: A hub without a token answers 401 to every protected call until someone sets one.
+      security: []
+      responses:
+        "200":
+          description: The state of the hub token. The token itself is never returned.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [set]
+                properties:
+                  set:
+                    type: boolean
+    put:
+      tags: [settings]
+      operationId: setToken
+      summary: Set the first hub token, or change it.
+      description: |
+        A hub without a token takes its first token from any caller, so set it
+        before the hub's address is public. After that, the call needs the
+        current token. The hub keeps only a SHA-256 hash and cannot show the token.
+      security:
+        - {}
+        - hubToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token:
+                  $ref: "#/components/schemas/HubToken"
+      responses:
+        "204":
+          description: The token is set.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
   /api/v1/openapi.yaml:
     get:
       tags: [operations]
@@ -380,7 +427,7 @@ paths:
       operationId: getMetrics
       summary: Prometheus metrics.
       description: |
-        Needs the hub token unless the hub's config file opens this endpoint.
+        Needs the hub token unless `metricsWithoutToken` is true in the hub's config file.
 
         All series are gauges. `severity` is one of the `Severity` values.
         A series is absent while the hub does not know its value: last seen before the
@@ -425,7 +472,7 @@ components:
     hubToken:
       type: http
       scheme: bearer
-      description: The single hub credential.
+      description: The single hub credential. The first visitor sets it with `PUT /api/v1/token`.
 
   parameters:
     ClusterPath:
@@ -523,6 +570,13 @@ components:
       pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
       maxLength: 63
       example: prod-us-east
+
+    HubToken:
+      type: string
+      description: A bearer token (RFC 6750), long enough to resist guessing.
+      pattern: "^[A-Za-z0-9._~+/-]+=*$"
+      minLength: 16
+      maxLength: 128
 
     Severity:
       type: string

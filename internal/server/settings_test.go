@@ -30,8 +30,7 @@ func newSettings(t *testing.T, configExternalAddress string) *sqlstore.Settings 
 // settingsCall sends a request to the settings endpoint and decodes a 200 answer.
 func settingsCall(t *testing.T, handler http.Handler, method, body string) (int, settingsBody) {
 	t.Helper()
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, httptest.NewRequest(method, "/api/v1/settings", strings.NewReader(body)))
+	rec := call(handler, method, "/api/v1/settings", body)
 	var got settingsBody
 	if rec.Code == http.StatusOK {
 		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
@@ -43,7 +42,7 @@ func settingsCall(t *testing.T, handler http.Handler, method, body string) (int,
 
 func TestSettings(t *testing.T) {
 	t.Run("no address anywhere", func(t *testing.T) {
-		handler := NewHandler(Options{Settings: newSettings(t, "")})
+		handler := NewHandler(Options{Settings: newSettings(t, ""), HubToken: newHubToken(t, true)})
 		status, got := settingsCall(t, handler, http.MethodGet, "")
 		if status != http.StatusOK || got.ExternalAddress != nil || got.ExternalAddressSource != "config" {
 			t.Errorf("GET = %d %+v, want 200, no address, source config", status, got)
@@ -51,7 +50,7 @@ func TestSettings(t *testing.T) {
 	})
 
 	t.Run("address from the config file", func(t *testing.T) {
-		handler := NewHandler(Options{Settings: newSettings(t, "hub.example.com")})
+		handler := NewHandler(Options{Settings: newSettings(t, "hub.example.com"), HubToken: newHubToken(t, true)})
 		status, got := settingsCall(t, handler, http.MethodGet, "")
 		if status != http.StatusOK || got.ExternalAddress == nil || *got.ExternalAddress != "https://hub.example.com" || got.ExternalAddressSource != "config" {
 			t.Errorf("GET = %d %+v, want 200, https://hub.example.com, source config", status, got)
@@ -59,7 +58,7 @@ func TestSettings(t *testing.T) {
 	})
 
 	t.Run("put replaces the config value", func(t *testing.T) {
-		handler := NewHandler(Options{Settings: newSettings(t, "hub.example.com")})
+		handler := NewHandler(Options{Settings: newSettings(t, "hub.example.com"), HubToken: newHubToken(t, true)})
 		for _, method := range []string{http.MethodPut, http.MethodGet} {
 			status, got := settingsCall(t, handler, method, `{"externalAddress": "http://172.31.75.164:8765/"}`)
 			if status != http.StatusOK || got.ExternalAddress == nil || *got.ExternalAddress != "http://172.31.75.164:8765" || got.ExternalAddressSource != "settings" {
@@ -70,7 +69,7 @@ func TestSettings(t *testing.T) {
 
 	t.Run("put rejects bad input", func(t *testing.T) {
 		settings := newSettings(t, "hub.example.com")
-		handler := NewHandler(Options{Settings: settings})
+		handler := NewHandler(Options{Settings: settings, HubToken: newHubToken(t, true)})
 		for _, body := range []string{
 			``,
 			`not json`,
@@ -93,13 +92,14 @@ func TestSettings(t *testing.T) {
 
 // Member clusters must be told the new address as soon as it is set.
 func TestServiceDiscoveryFollowsTheSetting(t *testing.T) {
-	hub := httptest.NewServer(NewHandler(Options{Settings: newSettings(t, "https://old.example.com")}))
+	hub := httptest.NewServer(NewHandler(Options{Settings: newSettings(t, "https://old.example.com"), HubToken: newHubToken(t, true)}))
 	defer hub.Close()
 
 	request, err := http.NewRequest(http.MethodPut, hub.URL+"/api/v1/settings", strings.NewReader(`{"externalAddress": "https://new.example.com"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
+	request.Header.Set("Authorization", "Bearer "+testHubToken)
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
 		t.Fatal(err)

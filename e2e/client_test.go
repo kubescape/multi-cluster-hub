@@ -96,6 +96,10 @@ func startLocalHubWithPasses(t *testing.T, interval, grace time.Duration) *local
 	vulnerabilities := views.NewVulnerabilities(index, registry)
 	workloads := views.NewWorkloads(vulnerabilities, compliance)
 	local := &localHub{ingester: ingester, blobs: blobs, registry: registry, credentials: sqlstore.NewCredentialStore(db)}
+	tokens := sqlstore.NewHubToken(db)
+	if err := tokens.SetFirst(t.Context(), hubToken); err != nil {
+		t.Fatal(err)
+	}
 	options := syncadapter.Options{PassInterval: interval}
 	if interval > 0 {
 		options.Sweep = func(ctx context.Context, cluster hub.ClusterID) error {
@@ -112,6 +116,7 @@ func startLocalHubWithPasses(t *testing.T, interval, grace time.Duration) *local
 		Compliance:      compliance,
 		Vulnerabilities: vulnerabilities,
 		Workloads:       workloads,
+		HubToken:        tokens,
 		NewSyncAdapter:  func() adapters.Adapter { return syncadapter.New(ingester, registry, options) },
 	}))
 	t.Cleanup(hubServer.Close)
@@ -122,7 +127,7 @@ func startLocalHubWithPasses(t *testing.T, interval, grace time.Duration) *local
 // get returns the body of a successful GET on the hub's API.
 func (h *localHub) get(t *testing.T, path string) []byte {
 	t.Helper()
-	response, err := http.Get(h.url + path)
+	response, err := hubCall(http.MethodGet, h.url+path, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -502,11 +507,7 @@ func TestRemoveClusterWithTheRealClient(t *testing.T) {
 	client := cluster.startClient(t)
 	cluster.holds(t, "remove-me", map[string]string{"key": "1"})
 
-	request, err := http.NewRequest(http.MethodDelete, cluster.local.url+"/api/v1/clusters/remove-e2e?purge=true", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	response, err := http.DefaultClient.Do(request)
+	response, err := hubCall(http.MethodDelete, cluster.local.url+"/api/v1/clusters/remove-e2e?purge=true", "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -35,7 +35,7 @@ func vulnerabilitiesHandler(t *testing.T) http.Handler {
 	vulnerabilities := views.NewVulnerabilities(index, s.registry)
 	workloads := views.NewWorkloads(vulnerabilities, compliance)
 	return NewHandler(Options{
-		Registry: s.registry, Compliance: compliance, Vulnerabilities: vulnerabilities, Workloads: workloads,
+		Registry: s.registry, Compliance: compliance, Vulnerabilities: vulnerabilities, Workloads: workloads, HubToken: s.tokens,
 	})
 }
 

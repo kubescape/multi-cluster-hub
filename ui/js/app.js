@@ -82,10 +82,27 @@ function showError(sel, message) {
 
 /* ============ hub API ============ */
 
-/* Sends a request and returns the answer as text. Paths are relative, so the UI also
- * works when the hub is under a path prefix. */
-function request(method, path, body) {
+/* Where this browser keeps the hub token. The key holds the path, so that two hubs under
+ * different prefixes of one host do not get each other's token. */
+var tokenKey = "kubescape-hub.token:" + location.pathname;
+var tokenInMemory = ""; // used when the storage is blocked: the token then lasts until a reload
+
+function hubToken() {
+  try { return localStorage.getItem(tokenKey) || ""; } catch (e) { return tokenInMemory; }
+}
+
+function setHubToken(token) {
+  tokenInMemory = token;
+  try {
+    if (token) localStorage.setItem(tokenKey, token); else localStorage.removeItem(tokenKey);
+  } catch (e) { /* storage is blocked */ }
+}
+
+/* Sends a request with the given hub token, if any, and returns the answer as text. Paths are
+ * relative, so the UI also works when the hub is under a path prefix. An error has the status. */
+function send(method, path, body, token) {
   var options = { method: method, headers: {} };
+  if (token) options.headers["Authorization"] = "Bearer " + token;
   if (body !== undefined) {
     options.headers["Content-Type"] = "application/json";
     options.body = JSON.stringify(body);
@@ -95,12 +112,22 @@ function request(method, path, body) {
       if (!response.ok) {
         var data = null;
         try { data = JSON.parse(text); } catch (e) { /* an error page of a gateway */ }
-        throw new Error(data && data.error ? data.error : "the hub answered " + response.status);
+        var err = new Error(data && data.error ? data.error : "the hub answered " + response.status);
+        err.status = response.status;
+        throw err;
       }
       return text;
     });
   }, function () {
     throw new Error("cannot reach the hub");
+  });
+}
+
+/* Sends a request with the token of this browser. When the hub refuses the token, the user is asked for it. */
+function request(method, path, body) {
+  return send(method, path, body, hubToken()).catch(function (err) {
+    if (err.status === 401) openTokenDialog();
+    throw err;
   });
 }
 
@@ -355,7 +382,80 @@ function wireModals() {
   });
   $all(".modal-backdrop").forEach(function (bd) {
     bd.addEventListener("click", function (ev) {
-      if (ev.target === bd) bd.classList.add("hidden");
+      if (ev.target === bd && !bd.hasAttribute("data-stay-open")) bd.classList.add("hidden");
+    });
+  });
+}
+
+/* ---- hub token dialog ---- */
+
+var tokenDialogOpen = false;
+var tokenDialogSets = false; // the hub has no token yet, so the dialog sets the first one
+
+function randomToken() {
+  var bytes = crypto.getRandomValues(new Uint8Array(32));
+  return Array.prototype.map.call(bytes, function (b) { return ("0" + b.toString(16)).slice(-2); }).join("");
+}
+
+function showTokenDialogMode(sets) {
+  tokenDialogSets = sets;
+  $("#modal-token-title").textContent = sets ? "Set the hub token" : "Hub token";
+  $("#token-dialog-intro").textContent = sets
+    ? "This hub has no token yet. The token you set here protects the UI and the API from now on. " +
+      "Keep a copy of it: the hub stores only a hash and cannot show the token again."
+    : "Enter the hub token to use this hub.";
+  $("#token-dialog-input").type = sets ? "text" : "password";
+  $("#token-dialog-generate").classList.toggle("hidden", !sets);
+  $("#token-dialog-submit").textContent = sets ? "Set token" : "Continue";
+}
+
+/* Asks the user for the hub token. The hub tells whether it has one: if not, the user sets it. */
+function openTokenDialog() {
+  if (tokenDialogOpen) return;
+  tokenDialogOpen = true;
+  $("#token-dialog-input").value = "";
+  showError("#token-dialog-error", "");
+  send("GET", "api/v1/token").then(function (text) {
+    showTokenDialogMode(JSON.parse(text).set === false);
+  }, function (err) {
+    showTokenDialogMode(false);
+    showError("#token-dialog-error", err.message);
+  }).then(function () {
+    $("#modal-token").classList.remove("hidden");
+    $("#token-dialog-input").focus();
+  });
+}
+
+function wireTokenDialog() {
+  $("#token-dialog-generate").addEventListener("click", function () {
+    $("#token-dialog-input").value = randomToken();
+  });
+  $("#token-dialog-form").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var token = $("#token-dialog-input").value.trim();
+    if (!token) { $("#token-dialog-input").focus(); return; }
+    var btn = $("#token-dialog-submit");
+    btn.disabled = true;
+    showError("#token-dialog-error", "");
+    /* A hub without a token takes this one. Else any protected call tells whether the token is right. */
+    var answer = tokenDialogSets
+      ? send("PUT", "api/v1/token", { token: token })
+      : send("GET", "api/v1/settings", undefined, token);
+    answer.then(function () {
+      setHubToken(token);
+      tokenDialogOpen = false;
+      $("#modal-token").classList.add("hidden");
+      route();
+    }, function (err) {
+      if (err.status !== 401) { showError("#token-dialog-error", err.message); return; }
+      if (tokenDialogSets) {
+        showTokenDialogMode(false);
+        showError("#token-dialog-error", "Someone set the token of this hub in the meantime. Enter that token.");
+      } else {
+        showError("#token-dialog-error", "The hub does not accept this token.");
+      }
+    }).then(function () {
+      btn.disabled = false;
     });
   });
 }
@@ -679,24 +779,40 @@ function rawPath(cluster, ref, format) {
 }
 
 var rawLoads = 0; // only the newest load may show its answer
+var rawShown = null; // the object in the raw dialog, for its download buttons
 
-/* Shows one synced object as YAML, with links that download it. */
+/* Shows one synced object as YAML, with buttons that download it. */
 function openRawDialog(cluster, ref) {
   var load = ++rawLoads;
   var path = rawPath(cluster, ref, "yaml");
+  rawShown = { cluster: cluster, ref: ref };
   $("#modal-raw-title").textContent = ref.name;
   $("#raw-endpoint").textContent = "GET " + path;
   $("#raw-yaml").textContent = "";
   showError("#raw-error", "");
-  $("#raw-download-yaml").href = path;
-  $("#raw-download-yaml").download = ref.name + ".yaml";
-  $("#raw-download-json").href = rawPath(cluster, ref, "json");
-  $("#raw-download-json").download = ref.name + ".json";
   $("#modal-raw").classList.remove("hidden");
   request("GET", path).then(function (text) {
     if (load === rawLoads) $("#raw-yaml").textContent = text;
   }).catch(function (err) {
     if (load === rawLoads) showError("#raw-error", "Cannot load the object: " + err.message);
+  });
+}
+
+/* Saves the object of the raw dialog as a file. A plain link would not carry the hub token. */
+function downloadRaw(format, type) {
+  var shown = rawShown;
+  showError("#raw-error", "");
+  request("GET", rawPath(shown.cluster, shown.ref, format)).then(function (text) {
+    var url = URL.createObjectURL(new Blob([text], { type: type }));
+    var link = document.createElement("a");
+    link.href = url;
+    link.download = shown.ref.name + "." + format;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }).catch(function (err) {
+    showError("#raw-error", "Cannot download the object: " + err.message);
   });
 }
 
@@ -743,6 +859,8 @@ function listObjects(cluster, kind) {
 }
 
 function wireRawDialog() {
+  $("#raw-download-yaml").addEventListener("click", function () { downloadRaw("yaml", "application/yaml"); });
+  $("#raw-download-json").addEventListener("click", function () { downloadRaw("json", "application/json"); });
   $("#raw-copy").addEventListener("click", function () {
     copyText($("#raw-yaml").textContent);
     var btn = $("#raw-copy");
@@ -755,7 +873,10 @@ function wireRawDialog() {
 
 function renderSettings() {
   $("#settings-saved").classList.add("hidden");
+  $("#token-saved").classList.add("hidden");
+  $("#token-new").value = "";
   showError("#settings-error", "");
+  showError("#token-error", "");
   api("GET", "api/v1/settings").then(showSettings).catch(function (err) {
     showError("#settings-error", "Cannot load the settings: " + err.message);
   });
@@ -793,12 +914,35 @@ function wireSettings() {
       showError("#settings-error", err.message);
     });
   });
+
+  $("#token-generate").addEventListener("click", function () {
+    $("#token-new").value = randomToken();
+  });
+  $("#token-form").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    showError("#token-error", "");
+    $("#token-saved").classList.add("hidden");
+    var token = $("#token-new").value.trim();
+    if (!token) { $("#token-new").focus(); return; }
+    request("PUT", "api/v1/token", { token: token }).then(function () {
+      setHubToken(token);
+      $("#token-saved").classList.remove("hidden");
+    }).catch(function (err) {
+      showError("#token-error", err.message);
+    });
+  });
+  /* The reload empties the page of the data it shows, then asks for the token. */
+  $("#token-sign-out").addEventListener("click", function () {
+    setHubToken("");
+    location.reload();
+  });
 }
 
 /* ============ boot ============ */
 
 document.addEventListener("DOMContentLoaded", function () {
   wireModals();
+  wireTokenDialog();
   wireAddDialog();
   wireRemoveDialog();
   wireRawDialog();

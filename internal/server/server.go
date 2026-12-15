@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"slices"
 	"time"
 
 	v3 "github.com/kubescape/backend/pkg/servicediscovery/v3"
@@ -31,6 +32,10 @@ type Options struct {
 	Compliance      *views.Compliance
 	Vulnerabilities *views.Vulnerabilities
 	Workloads       *views.Workloads
+	// HubToken protects every route that is not in openRoutes.
+	HubToken HubToken
+	// MetricsWithoutToken opens /metrics.
+	MetricsWithoutToken bool
 	// NewSyncAdapter returns the adapter for one sync connection.
 	NewSyncAdapter func() adapters.Adapter
 	// SyncMessageLog turns the debug mode on: it gets one JSON line for every
@@ -38,31 +43,70 @@ type Options struct {
 	SyncMessageLog io.Writer
 }
 
-func NewHandler(opts Options) http.Handler {
+const (
+	metricsRoute  = "GET /metrics"
+	setTokenRoute = "PUT /api/v1/token"
+)
+
+// openRoutes answer without the hub token. Every other route needs it.
+// The sync route checks a member cluster's own credentials, and setTokenRoute
+// asks for the hub token itself once the hub has one.
+var openRoutes = []string{
+	"GET " + v3.ServiceDiscoveryPathV3,
+	"GET " + synchronizerPath,
+	"GET /healthz",
+	"GET /api/v1/token",
+	setTokenRoute,
+	"GET /",
+}
+
+// route is a pattern of the mux and what serves it.
+type route struct {
+	pattern string
+	handler http.Handler
+}
+
+// routes lists every route of the hub. NewHandler serves nothing else.
+func routes(opts Options) []route {
 	var messages *messageLog
 	if opts.SyncMessageLog != nil {
 		messages = &messageLog{out: opts.SyncMessageLog}
 	}
+	return []route{
+		{"GET /healthz", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte("ok"))
+		})},
+		{"GET " + v3.ServiceDiscoveryPathV3, serviceDiscovery(opts.Settings)},
+		{"GET " + synchronizerPath, syncAuth(opts.Credentials, opts.Registry, syncHandler(opts.NewSyncAdapter, messages))},
+		{"GET /api/v1/token", getHubTokenStatus(opts.HubToken)},
+		{setTokenRoute, setHubToken(opts.HubToken)},
+		{"GET /api/v1/settings", getSettings(opts.Settings)},
+		{"PUT /api/v1/settings", updateSettings(opts.Settings)},
+		{"GET /api/v1/clusters", listClusters(opts.Registry, opts.Objects)},
+		{"POST /api/v1/clusters", addCluster(opts.Registry, opts.Credentials, opts.Settings)},
+		{"DELETE /api/v1/clusters/{cluster}", removeCluster(opts.Registry, opts.Credentials, opts.Ingester)},
+		{"GET /api/v1/raw/{cluster}/{group}/{version}/{resource}", listObjects(opts.Registry, opts.Objects)},
+		{"GET /api/v1/raw/{cluster}/{group}/{version}/{resource}/{name}", getObject(opts.Registry, opts.Objects)},
+		{"GET /api/v1/vulnerabilities", listVulnerabilityTotals(opts.Vulnerabilities)},
+		{"GET /api/v1/vulnerabilities/workloads", listWorkloadVulnerabilities(opts.Vulnerabilities)},
+		{"GET /api/v1/compliance", listCompliance(opts.Compliance)},
+		{"GET /api/v1/workloads/{name}", getWorkload(opts.Workloads)},
+		{"GET /api/v1/filters", listFilterOptions(opts.Workloads)},
+		{metricsRoute, metrics(opts.Registry, opts.Objects, opts.Vulnerabilities, opts.Compliance)},
+		{"GET /", http.FileServerFS(ui.Files)},
+	}
+}
+
+func NewHandler(opts Options) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte("ok"))
-	})
-	mux.Handle("GET "+v3.ServiceDiscoveryPathV3, serviceDiscovery(opts.Settings))
-	mux.Handle("GET "+synchronizerPath, syncAuth(opts.Credentials, opts.Registry, syncHandler(opts.NewSyncAdapter, messages)))
-	mux.Handle("GET /api/v1/settings", getSettings(opts.Settings))
-	mux.Handle("PUT /api/v1/settings", updateSettings(opts.Settings))
-	mux.Handle("GET /api/v1/clusters", listClusters(opts.Registry, opts.Objects))
-	mux.Handle("POST /api/v1/clusters", addCluster(opts.Registry, opts.Credentials, opts.Settings))
-	mux.Handle("DELETE /api/v1/clusters/{cluster}", removeCluster(opts.Registry, opts.Credentials, opts.Ingester))
-	mux.Handle("GET /api/v1/raw/{cluster}/{group}/{version}/{resource}", listObjects(opts.Registry, opts.Objects))
-	mux.Handle("GET /api/v1/raw/{cluster}/{group}/{version}/{resource}/{name}", getObject(opts.Registry, opts.Objects))
-	mux.Handle("GET /api/v1/vulnerabilities", listVulnerabilityTotals(opts.Vulnerabilities))
-	mux.Handle("GET /api/v1/vulnerabilities/workloads", listWorkloadVulnerabilities(opts.Vulnerabilities))
-	mux.Handle("GET /api/v1/compliance", listCompliance(opts.Compliance))
-	mux.Handle("GET /api/v1/workloads/{name}", getWorkload(opts.Workloads))
-	mux.Handle("GET /api/v1/filters", listFilterOptions(opts.Workloads))
-	mux.Handle("GET /metrics", metrics(opts.Registry, opts.Objects, opts.Vulnerabilities, opts.Compliance))
-	mux.Handle("GET /", http.FileServerFS(ui.Files))
+	for _, route := range routes(opts) {
+		handler := route.handler
+		open := slices.Contains(openRoutes, route.pattern) || (opts.MetricsWithoutToken && route.pattern == metricsRoute)
+		if !open {
+			handler = requireHubToken(opts.HubToken, handler)
+		}
+		mux.Handle(route.pattern, handler)
+	}
 	return mux
 }
 

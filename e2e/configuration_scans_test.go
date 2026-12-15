@@ -153,7 +153,7 @@ func TestConfigurationScanSummariesReachTheHub(t *testing.T) {
 						t.Errorf("GET %s returned no scored workload instance: %+v", workloadURL, workload.Items)
 					}
 
-					response, err := http.Get(running.url + "/metrics")
+					response, err := hubCall(http.MethodGet, running.url+"/metrics", "")
 					if err != nil {
 						t.Fatal(err)
 					}

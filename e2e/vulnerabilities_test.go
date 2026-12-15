@@ -30,7 +30,7 @@ const (
 
 // getJSON reads a JSON answer of the hub's API.
 func getJSON(url string, into any) error {
-	response, err := http.Get(url)
+	response, err := hubCall(http.MethodGet, url, "")
 	if err != nil {
 		return err
 	}
@@ -217,7 +217,7 @@ func TestVulnerabilityResultsReachTheHub(t *testing.T) {
 	}
 
 	// The metrics repeat the cluster's state and its totals.
-	response, err := http.Get(running.url + "/metrics")
+	response, err := hubCall(http.MethodGet, running.url+"/metrics", "")
 	if err != nil {
 		t.Fatal(err)
 	}

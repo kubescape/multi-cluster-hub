@@ -41,12 +41,33 @@ const (
 	release   = "kubescape"
 	namespace = "kubescape"
 	chartName = "kubescape/kubescape-operator"
+	// hubToken is the token the tests give their hubs. hubCall sends it.
+	hubToken = "hub-e2e-token-0123456789"
 )
 
+// hubCall sends a request with the hub token to the hub's API.
+func hubCall(method, url, body string) (*http.Response, error) {
+	request, err := http.NewRequest(method, url, strings.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	request.Header.Set("Authorization", "Bearer "+hubToken)
+	return http.DefaultClient.Do(request)
+}
+
 // A member cluster that runs the Helm command of the hub connects to the hub
-// over plain HTTP and shows as Connected.
+// over plain HTTP and shows as Connected. It needs no hub token: the API does.
 func TestMemberClusterConnects(t *testing.T) {
-	connectCluster(t, startHub(t, *syncDebugLog))
+	hub := startHub(t, *syncDebugLog)
+	connectCluster(t, hub)
+	response, err := http.Get(hub.url + "/api/v1/clusters")
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusUnauthorized {
+		t.Errorf("GET /api/v1/clusters without the hub token = %d, want 401", response.StatusCode)
+	}
 }
 
 // connectCluster installs the chart with the Helm command of the hub and waits
@@ -256,6 +277,19 @@ func startHub(t *testing.T, syncLog string) *hubProcess {
 			t.Logf("hub log:\n%s", output)
 		}
 	})
+	// The test is the first visitor of the hub, so it sets the token.
+	request, err := http.NewRequest(http.MethodPut, hub.url+"/api/v1/token", strings.NewReader(`{"token": "`+hubToken+`"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusNoContent {
+		t.Fatalf("set the hub token: status %d", response.StatusCode)
+	}
 	return hub
 }
 
@@ -300,7 +334,7 @@ func (h *hubProcess) waitConnected(t *testing.T) {
 
 // addCluster registers the member cluster and returns the Helm command of the hub.
 func addCluster(t *testing.T, hubURL string) string {
-	response, err := http.Post(hubURL+"/api/v1/clusters", "application/json", strings.NewReader(`{"name": "`+clusterName+`"}`))
+	response, err := hubCall(http.MethodPost, hubURL+"/api/v1/clusters", `{"name": "`+clusterName+`"}`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -329,7 +363,7 @@ func localChart(t *testing.T, command, chartPath string) string {
 
 // clusterStatus returns the status the hub shows for the member cluster, or "".
 func clusterStatus(hubURL string) string {
-	response, err := http.Get(hubURL + "/api/v1/clusters")
+	response, err := hubCall(http.MethodGet, hubURL+"/api/v1/clusters", "")
 	if err != nil {
 		return ""
 	}

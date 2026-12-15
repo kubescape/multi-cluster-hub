@@ -233,8 +233,18 @@
 
     <div class="panel">
       <h2>API token</h2>
-      <p class="hint">Token that protects the UI and the REST API.</p>
-      <code class="token-box" id="settings-token">Not available yet</code>
+      <p class="hint">One token protects this UI, the REST API and <code>/metrics</code>.
+        Tools send it as <code>Authorization: Bearer &lt;token&gt;</code>. The hub keeps
+        only a hash of it, so it cannot show the token. A change signs out every
+        other browser and tool. Copy the new token before you leave this page.</p>
+      <form id="token-form" class="settings-form">
+        <input type="text" id="token-new" placeholder="New token, at least 16 characters" autocomplete="off">
+        <button class="btn" type="button" id="token-generate">Generate</button>
+        <button class="btn btn-primary" type="submit">Change token</button>
+        <span id="token-saved" class="saved-note hidden">Changed</span>
+      </form>
+      <p class="form-error hidden" id="token-error"></p>
+      <p><button class="btn" id="token-sign-out">Sign out of this browser</button></p>
     </div>
   </section>
 
@@ -330,11 +340,29 @@
     <p class="form-error hidden" id="raw-error"></p>
     <pre class="helm-cmd raw-yaml" id="raw-yaml"></pre>
     <div class="modal-actions">
-      <a class="btn" id="raw-download-yaml">Download YAML</a>
-      <a class="btn" id="raw-download-json">Download JSON</a>
+      <button class="btn" id="raw-download-yaml">Download YAML</button>
+      <button class="btn" id="raw-download-json">Download JSON</button>
       <button class="btn" id="raw-copy">Copy YAML</button>
       <button class="btn btn-primary" data-close-modal>Close</button>
     </div>
+  </div>
+</div>
+
+<!-- ===================== Hub token dialog (last, so it opens above the others) ===================== -->
+<div class="modal-backdrop hidden" id="modal-token" data-stay-open>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-token-title">
+    <h2 id="modal-token-title">Hub token</h2>
+    <p id="token-dialog-intro"></p>
+    <form id="token-dialog-form">
+      <label class="modal-label">Token
+        <input type="password" id="token-dialog-input" autocomplete="off">
+      </label>
+      <p class="form-error hidden" id="token-dialog-error"></p>
+      <div class="modal-actions">
+        <button class="btn hidden" type="button" id="token-dialog-generate">Generate</button>
+        <button class="btn btn-primary" type="submit" id="token-dialog-submit">Continue</button>
+      </div>
+    </form>
   </div>
 </div>
 

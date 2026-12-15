@@ -118,10 +118,14 @@ func (g *recordingIngester) object(key hub.ObjectKey) ([]byte, bool) {
 }
 
 // stores are the real registry, credential store and settings on a fresh SQLite file.
+// testHubToken is the hub token of the test hubs. apiCall sends it.
+const testHubToken = "hub-token-of-the-tests"
+
 type stores struct {
 	registry    *sqlstore.Registry
 	credentials *sqlstore.CredentialStore
 	settings    *sqlstore.Settings
+	tokens      *sqlstore.HubToken
 }
 
 func newStores(t *testing.T) stores {
@@ -138,11 +142,31 @@ func newStores(t *testing.T) stores {
 	if err != nil {
 		t.Fatal(err)
 	}
+	tokens := sqlstore.NewHubToken(db)
+	if err := tokens.SetFirst(t.Context(), testHubToken); err != nil {
+		t.Fatal(err)
+	}
 	return stores{
 		registry:    registry,
 		credentials: sqlstore.NewCredentialStore(db),
 		settings:    sqlstore.NewSettings(db, "https://hub.example.com"),
+		tokens:      tokens,
 	}
+}
+
+// apiCall sends a request with the hub token to the hub's API.
+func apiCall(t *testing.T, method, url, body string) *http.Response {
+	t.Helper()
+	request, err := http.NewRequest(method, url, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Authorization", "Bearer "+testHubToken)
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return response
 }
 
 // register adds a cluster and returns its ID and access key.
@@ -639,6 +663,7 @@ func hubWith(t *testing.T, s stores, ingester hub.Ingester) string {
 		Credentials:    s.credentials,
 		Registry:       s.registry,
 		Objects:        ingester,
+		HubToken:       s.tokens,
 		NewSyncAdapter: func() adapters.Adapter { return syncadapter.New(ingester, s.registry, syncadapter.Options{}) },
 	}))
 	t.Cleanup(hubServer.Close)
@@ -841,10 +866,7 @@ func TestANewerConnectionReplacesTheOlder(t *testing.T) {
 func TestAnAddedClusterConnects(t *testing.T) {
 	hubURL := hubWith(t, newStores(t), newRecordingIngester())
 
-	response, err := http.Post(hubURL+"/api/v1/clusters", "application/json", strings.NewReader(`{"name": "prod"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	response := apiCall(t, http.MethodPost, hubURL+"/api/v1/clusters", `{"name": "prod"}`)
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusCreated {
 		t.Fatalf("add cluster: status %d", response.StatusCode)
@@ -857,10 +879,7 @@ func TestAnAddedClusterConnects(t *testing.T) {
 	}
 
 	status := func() string {
-		response, err := http.Get(hubURL + "/api/v1/clusters")
-		if err != nil {
-			t.Fatal(err)
-		}
+		response := apiCall(t, http.MethodGet, hubURL+"/api/v1/clusters", "")
 		defer response.Body.Close()
 		var list struct {
 			Items []struct{ Name, Status string }
@@ -899,6 +918,7 @@ func TestHubBehindAPathPrefix(t *testing.T) {
 		Credentials:    s.credentials,
 		Registry:       s.registry,
 		Objects:        newRecordingIngester(),
+		HubToken:       s.tokens,
 		NewSyncAdapter: newAdapter,
 	})
 	gatewayRoutes := http.NewServeMux()
@@ -932,10 +952,7 @@ func TestHubBehindAPathPrefix(t *testing.T) {
 	eventually(t, "the cluster is connected", func() bool { return s.cluster(t, account).Connected })
 
 	for _, path := range []string{"/ks-multi-hub/api/v1/clusters", "/ks-multi-hub/", "/ks-multi-hub/js/app.js"} {
-		response, err := http.Get(gateway.URL + path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		response := apiCall(t, http.MethodGet, gateway.URL+path, "")
 		response.Body.Close()
 		if response.StatusCode != http.StatusOK {
 			t.Errorf("%s: status %d", path, response.StatusCode)

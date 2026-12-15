@@ -32,7 +32,7 @@ func TestComplianceEndpointsAndMetrics(t *testing.T) {
 	workloads := views.NewWorkloads(vulnerabilities, compliance)
 	handler := NewHandler(Options{
 		Registry: s.registry, Objects: ingester, Compliance: compliance,
-		Vulnerabilities: vulnerabilities, Workloads: workloads,
+		Vulnerabilities: vulnerabilities, Workloads: workloads, HubToken: s.tokens,
 	})
 
 	rec := call(handler, http.MethodGet,

@@ -18,15 +18,22 @@ import (
 
 var configMaps = hub.Kind{Version: "v1", Resource: "configmaps"}
 
+// options are what a hub on the stores needs to serve the routes that read no objects.
+func (s testStores) options() Options {
+	return Options{Settings: s.settings, Credentials: s.credentials, Registry: s.registry, HubToken: s.tokens}
+}
+
 func (s testStores) handler() http.Handler {
-	return NewHandler(Options{Settings: s.settings, Credentials: s.credentials, Registry: s.registry})
+	return NewHandler(s.options())
 }
 
 // objectsHandler serves the routes that read objects, and returns the ingester that holds them.
 func (s testStores) objectsHandler(t *testing.T) (http.Handler, *ingest.Ingester) {
 	t.Helper()
 	ingester := hubIngester(t, s)
-	return NewHandler(Options{Settings: s.settings, Credentials: s.credentials, Registry: s.registry, Objects: ingester, Ingester: ingester}), ingester
+	options := s.options()
+	options.Objects, options.Ingester = ingester, ingester
+	return NewHandler(options), ingester
 }
 
 // put stores an object of the cluster "prod".
@@ -39,10 +46,9 @@ func (s testStores) put(t *testing.T, ingester *ingest.Ingester, kind hub.Kind, 
 	return key
 }
 
+// call sends a request with the hub token of the tests.
 func call(handler http.Handler, method, path, body string) *httptest.ResponseRecorder {
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(body)))
-	return rec
+	return callAs(handler, "Bearer "+testHubToken, method, path, body)
 }
 
 type addedCluster struct {
@@ -122,7 +128,7 @@ func TestAddClusterRejects(t *testing.T) {
 
 func TestAddClusterNeedsAnExternalAddress(t *testing.T) {
 	s := newStores(t)
-	handler := NewHandler(Options{Settings: newSettings(t, ""), Credentials: s.credentials, Registry: s.registry})
+	handler := NewHandler(Options{Settings: newSettings(t, ""), Credentials: s.credentials, Registry: s.registry, HubToken: s.tokens})
 	if rec := call(handler, http.MethodPost, "/api/v1/clusters", `{"name": "staging"}`); rec.Code != http.StatusConflict {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusConflict)
 	}

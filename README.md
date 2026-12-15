@@ -26,6 +26,10 @@ go run ./cmd/multi-cluster-hub -config configuration/config.json -secret-config 
 
 The UI is then at http://localhost:8080/. It is plain HTML, CSS and JavaScript
 in [ui/](ui/), with no build step, and it is embedded in the hub binary.
+A new hub has no token: its first visitor sets one in the UI, so do that
+before the hub is public. The token then guards the UI, the API and `/metrics`
+(`"metricsWithoutToken": true` in the config file opens that one). To reset a
+lost token, delete the row `hubTokenHash` of the `settings` table.
 
 The static configuration comes from two JSON files, with samples in
 [configuration/](configuration/). `/etc/config/config.json` holds the plain
@@ -64,12 +68,8 @@ without it. The store's address is in
 [internal/s3store/s3storetest/store.json](internal/s3store/s3storetest/store.json).
 `HUB_TEST_S3_ENDPOINT` overrides it locally. Each test removes its own bucket.
 
-The end-to-end tests also need `kubectl` and the cluster of the current kube
-context:
-
-```
-go test -tags e2e -count=1 ./e2e
-```
+The end-to-end tests, `go test -tags e2e -count=1 ./e2e`, also need `kubectl`
+and the cluster of the current kube context:
 
 - The tests of `client_test.go` run the synchronizer's client code and a hub
   in the test process. They only create namespaces with a few objects.

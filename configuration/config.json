@@ -7,6 +7,7 @@
     "bucket": "kubescape-hub"
   },
   "reconcileInterval": "1h",
+  "metricsWithoutToken": false,
   "logLevel": "info",
   "loggerName": "zap"
 }

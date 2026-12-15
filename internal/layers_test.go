@@ -23,10 +23,10 @@ var layers = map[string]struct {
 	"hub":    {forbidden: []string{"net/http", "database/sql", "github.com/aws/", "github.com/kubescape/synchronizer"}},
 	"config": {forbidden: []string{"net/http", "database/sql", "github.com/aws/", "github.com/kubescape/synchronizer"}},
 	// Business logic.
-	"ingest":  {mayImport: []string{"hub"}, forbidden: []string{"net/http", "database/sql", "github.com/aws/", "github.com/kubescape/synchronizer"}},
+	"ingest":   {mayImport: []string{"hub"}, forbidden: []string{"net/http", "database/sql", "github.com/aws/", "github.com/kubescape/synchronizer"}},
 	"clusters": {mayImport: []string{"hub"}, forbidden: []string{"net/http", "database/sql", "github.com/aws/", "github.com/kubescape/synchronizer"}},
-	"extract": {mayImport: []string{"hub"}, forbidden: []string{"net/http", "database/sql", "github.com/aws/", "github.com/kubescape/synchronizer"}},
-	"views":   {mayImport: []string{"hub"}, forbidden: []string{"net/http", "database/sql", "github.com/aws/", "github.com/kubescape/synchronizer"}},
+	"extract":  {mayImport: []string{"hub"}, forbidden: []string{"net/http", "database/sql", "github.com/aws/", "github.com/kubescape/synchronizer"}},
+	"views":    {mayImport: []string{"hub"}, forbidden: []string{"net/http", "database/sql", "github.com/aws/", "github.com/kubescape/synchronizer"}},
 	// Stores.
 	"sqlstore": {mayImport: []string{"hub"}, forbidden: []string{"net/http", "github.com/aws/", "github.com/kubescape/synchronizer"}},
 	"s3store":  {mayImport: []string{"hub"}, forbidden: []string{"net/http", "database/sql", "github.com/kubescape/synchronizer"}},
