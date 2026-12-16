@@ -12,6 +12,7 @@ import (
 
 	v3 "github.com/kubescape/backend/pkg/servicediscovery/v3"
 	"github.com/kubescape/multi-cluster-hub/api"
+	"github.com/kubescape/multi-cluster-hub/internal/frameworks"
 	"github.com/kubescape/multi-cluster-hub/internal/hub"
 	"github.com/kubescape/multi-cluster-hub/internal/views"
 	"github.com/kubescape/multi-cluster-hub/ui"
@@ -31,6 +32,7 @@ type Options struct {
 	Objects         Objects
 	Ingester        hub.Ingester
 	Compliance      *views.Compliance
+	Frameworks      *frameworks.Service
 	Vulnerabilities *views.Vulnerabilities
 	Workloads       *views.Workloads
 	// DefaultPassInterval is the reconciliation interval of clusters without their own.
@@ -96,7 +98,13 @@ func routes(opts Options) []route {
 		{"GET /api/v1/vulnerabilities", listVulnerabilityTotals(opts.Vulnerabilities)},
 		{"GET /api/v1/vulnerabilities/workloads", listWorkloadVulnerabilities(opts.Vulnerabilities)},
 		{"GET /api/v1/compliance", listCompliance(opts.Compliance)},
-		{"GET /api/v1/frameworks", listFrameworks(opts.Compliance)},
+		{"GET /api/v1/frameworks", listFrameworks(opts.Frameworks)},
+		{"POST /api/v1/frameworks", createFramework(opts.Frameworks)},
+		{"POST /api/v1/frameworks/import", importFramework(opts.Frameworks)},
+		{"GET /api/v1/frameworks/{framework}", getFramework(opts.Frameworks)},
+		{"PUT /api/v1/frameworks/{framework}", replaceFramework(opts.Frameworks)},
+		{"DELETE /api/v1/frameworks/{framework}", deleteFramework(opts.Frameworks)},
+		{"GET /api/v1/controls", listControls(opts.Frameworks)},
 		{"GET /api/v1/workloads/{name}", getWorkload(opts.Workloads)},
 		{"GET /api/v1/filters", listFilterOptions(opts.Workloads)},
 		{"GET /api/v1/openapi.yaml", document("application/yaml", api.OpenAPI)},

@@ -170,10 +170,7 @@ func TestMetricsWithoutToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	compliance, err := views.NewCompliance(index, s.registry)
-	if err != nil {
-		t.Fatal(err)
-	}
+	compliance := views.NewCompliance(index, s.registry, s.frameworkService(t))
 	options := s.options()
 	options.Objects, options.Compliance, options.Vulnerabilities = hubIngester(t, s), compliance, views.NewVulnerabilities(index, s.registry)
 

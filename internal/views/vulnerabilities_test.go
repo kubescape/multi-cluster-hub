@@ -3,22 +3,25 @@ package views_test
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 
 	"github.com/kubescape/multi-cluster-hub/internal/extract"
+	"github.com/kubescape/multi-cluster-hub/internal/frameworks"
 	"github.com/kubescape/multi-cluster-hub/internal/hub"
 	"github.com/kubescape/multi-cluster-hub/internal/sqlstore"
 	"github.com/kubescape/multi-cluster-hub/internal/views"
 )
 
-// fleet is a real registry and index on a fresh SQLite file.
+// fleet is a real registry, index, and framework service on a fresh SQLite file.
 type fleet struct {
-	t        *testing.T
-	registry *sqlstore.Registry
-	index    *sqlstore.Index
-	ids      map[string]hub.ClusterID
+	t          *testing.T
+	registry   *sqlstore.Registry
+	index      *sqlstore.Index
+	frameworks *frameworks.Service
+	ids        map[string]hub.ClusterID
 }
 
 func newFleet(t *testing.T, clusters ...string) *fleet {
@@ -36,6 +39,13 @@ func newFleet(t *testing.T, clusters ...string) *fleet {
 		t.Fatal(err)
 	}
 	if f.index, err = sqlstore.NewIndex(db, sqlstore.RowTables); err != nil {
+		t.Fatal(err)
+	}
+	catalogue, err := os.ReadFile(filepath.Join("..", "frameworks", "testdata", "regolibrary.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.frameworks, err = frameworks.New(sqlstore.NewFrameworkStore(db), catalogue); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range clusters {
@@ -78,11 +88,7 @@ func (f *fleet) vulnerabilities() *views.Vulnerabilities {
 }
 
 func (f *fleet) workloadViews() *views.Workloads {
-	compliance, err := views.NewCompliance(f.index, f.registry)
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	return views.NewWorkloads(f.vulnerabilities(), compliance)
+	return views.NewWorkloads(f.vulnerabilities(), views.NewCompliance(f.index, f.registry, f.frameworks))
 }
 
 // twoClusters has summaries in prod and dev, and none in the cluster empty.

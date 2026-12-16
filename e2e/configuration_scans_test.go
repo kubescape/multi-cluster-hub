@@ -5,9 +5,12 @@ package e2e
 import (
 	"encoding/json"
 	"io"
+	"maps"
+	"math"
 	"net/http"
 	"os/exec"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -166,6 +169,7 @@ func TestConfigurationScanSummariesReachTheHub(t *testing.T) {
 						!strings.Contains(string(metrics), `kubescape_hub_compliance_score{cluster="`+clusterName+`",framework="`) {
 						t.Errorf("GET /metrics = %d, no compliance gauge found", response.StatusCode)
 					}
+					checkCustomFramework(t, running.url, controls)
 					return
 				}
 			}
@@ -178,6 +182,65 @@ func TestConfigurationScanSummariesReachTheHub(t *testing.T) {
 				*scanTimeout, configScanNamespace, err, len(summaries.Items))
 		}
 		time.Sleep(5 * time.Second)
+	}
+}
+
+// checkCustomFramework makes a framework after the scan and finds its score, as the Kubescape CLI scores it.
+func checkCustomFramework(t *testing.T, hubURL string, controls map[string]json.RawMessage) {
+	t.Helper()
+	ids := slices.Sorted(maps.Keys(controls))[:2]
+	// The scanned deployment is the only resource of these controls: one passes or fails it whole.
+	want := 100.0
+	for _, id := range ids {
+		var control struct{ Status struct{ Status string } }
+		if err := json.Unmarshal(controls[id], &control); err != nil {
+			t.Fatal(err)
+		}
+		if control.Status.Status == "failed" || control.Status.Status == "skipped" {
+			want -= 100.0 / 3
+		}
+	}
+	body, err := json.Marshal(map[string]any{"name": "hub-e2e", "controls": append(slices.Clone(ids), "X-HUB-E2E")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := hubCall(http.MethodPost, hubURL+"/api/v1/frameworks", string(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, _ := io.ReadAll(response.Body)
+	response.Body.Close()
+	if response.StatusCode != http.StatusCreated || !strings.Contains(string(created), `"unknownControls":["X-HUB-E2E"]`) {
+		t.Fatalf("POST /api/v1/frameworks = %d %s, want 201 with the unknown control", response.StatusCode, created)
+	}
+
+	var compliance struct {
+		Items []struct {
+			Frameworks []struct {
+				Name   string  `json:"name"`
+				Custom bool    `json:"custom"`
+				Score  float64 `json:"score"`
+			} `json:"frameworks"`
+		} `json:"items"`
+	}
+	complianceURL := hubURL + "/api/v1/compliance?framework=HUB-E2E&cluster=" + clusterName +
+		"&namespace=" + configScanNamespace + "&kind=deployment&workload=scanned"
+	if err := getJSON(complianceURL, &compliance); err != nil {
+		t.Fatal(err)
+	}
+	if len(compliance.Items) != 1 || len(compliance.Items[0].Frameworks) != 1 || !compliance.Items[0].Frameworks[0].Custom ||
+		math.Abs(compliance.Items[0].Frameworks[0].Score-want) > 1e-9 {
+		t.Errorf("GET %s = %+v, want the custom hub-e2e with score %v over %v and X-HUB-E2E", complianceURL, compliance.Items, want, ids)
+	}
+
+	response, err = hubCall(http.MethodGet, hubURL+"/metrics", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	metrics, _ := io.ReadAll(response.Body)
+	response.Body.Close()
+	if !strings.Contains(string(metrics), `kubescape_hub_compliance_score{cluster="`+clusterName+`",framework="hub-e2e"}`) {
+		t.Errorf("GET /metrics = %d has no score of the custom framework hub-e2e", response.StatusCode)
 	}
 }
 

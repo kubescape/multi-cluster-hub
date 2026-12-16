@@ -14,6 +14,7 @@ import (
 	"github.com/kubescape/go-logger/helpers"
 	"github.com/kubescape/multi-cluster-hub/internal/config"
 	"github.com/kubescape/multi-cluster-hub/internal/extract"
+	"github.com/kubescape/multi-cluster-hub/internal/frameworks"
 	"github.com/kubescape/multi-cluster-hub/internal/hub"
 	"github.com/kubescape/multi-cluster-hub/internal/ingest"
 	"github.com/kubescape/multi-cluster-hub/internal/s3store"
@@ -94,10 +95,12 @@ func main() {
 	if err != nil {
 		logger.L().Fatal("set up the ingester", helpers.Error(err))
 	}
-	compliance, err := views.NewCompliance(index, registry)
+	frameworkService, err := frameworks.New(sqlstore.NewFrameworkStore(db), frameworks.Regolibrary)
 	if err != nil {
-		logger.L().Fatal("set up compliance views", helpers.Error(err))
+		logger.L().Fatal("load the bundled frameworks", helpers.Error(err))
 	}
+	logger.L().Info("bundled frameworks loaded", helpers.String("version", frameworkService.Version()))
+	compliance := views.NewCompliance(index, registry, frameworkService)
 	vulnerabilities := views.NewVulnerabilities(index, registry)
 	workloads := views.NewWorkloads(vulnerabilities, compliance)
 
@@ -140,6 +143,7 @@ func main() {
 		Objects:             ingester,
 		Ingester:            ingester,
 		Compliance:          compliance,
+		Frameworks:          frameworkService,
 		Vulnerabilities:     vulnerabilities,
 		Workloads:           workloads,
 		DefaultPassInterval: adapterOptions.PassInterval,

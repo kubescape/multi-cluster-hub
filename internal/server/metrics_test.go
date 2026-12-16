@@ -57,12 +57,8 @@ func TestMetrics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	compliance, err := views.NewCompliance(index, s.registry)
-	if err != nil {
-		t.Fatal(err)
-	}
 	handler := NewHandler(Options{
-		Registry: s.registry, Objects: ingester, Compliance: compliance,
+		Registry: s.registry, Objects: ingester, Compliance: views.NewCompliance(index, s.registry, s.frameworkService(t)),
 		Vulnerabilities: views.NewVulnerabilities(index, s.registry), HubToken: s.tokens,
 	})
 

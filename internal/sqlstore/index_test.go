@@ -55,7 +55,7 @@ func TestIndex(t *testing.T) {
 func TestRowTablesAreThePerKindTables(t *testing.T) {
 	db := openMigrated(t)
 	rows, err := db.QueryContext(t.Context(), `SELECT name FROM sqlite_master WHERE type = 'table'
-		AND name NOT IN ('clusters', 'credentials', 'objects', 'schema_migrations', 'settings') ORDER BY name`)
+		AND name NOT IN ('clusters', 'credentials', 'frameworks', 'objects', 'schema_migrations', 'settings') ORDER BY name`)
 	if err != nil {
 		t.Fatal(err)
 	}

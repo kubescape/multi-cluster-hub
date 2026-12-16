@@ -2,32 +2,23 @@ package views
 
 import (
 	"context"
-	_ "embed"
-	"encoding/json"
-	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/kubescape/multi-cluster-hub/internal/hub"
 )
 
-//go:embed compliance-frameworks-v2.0.39.json
-var complianceFrameworkMapJSON []byte
-
 const (
 	configScanSummariesTable = "config_scan_summaries"
 	configScanControlsTable  = "config_scan_controls"
-	complianceMapVersion     = "regolibrary/v2.0.39"
 )
 
-type frameworkDefinition struct {
-	name       string
-	controlIDs []string
-}
-
-type frameworkMapFile struct {
-	Version    string              `json:"version"`
-	Frameworks map[string][]string `json:"frameworks"`
+// FrameworkSource lists the frameworks that Compliance scores.
+type FrameworkSource interface {
+	// Frameworks returns the bundled and the custom frameworks ordered by name.
+	Frameworks(ctx context.Context) ([]hub.Framework, error)
+	// BundledControlIDs returns the controls of the bundled frameworks.
+	BundledControlIDs() []string
 }
 
 type workloadKey struct {
@@ -52,15 +43,17 @@ type controlCounts struct {
 }
 
 type Compliance struct {
-	index         hub.Index
-	registry      hub.Registry
-	frameworks    []frameworkDefinition
+	index      hub.Index
+	registry   hub.Registry
+	frameworks FrameworkSource
+	// knownControls are the controls that workload scores count: those of the bundled frameworks.
 	knownControls map[string]struct{}
 }
 
 type FrameworkScore struct {
-	Name  string
-	Score float64
+	Name   string
+	Custom bool
+	Score  float64
 }
 
 type ClusterCompliance struct {
@@ -76,65 +69,24 @@ type WorkloadCompliance struct {
 	Score     *float64
 }
 
-func NewCompliance(index hub.Index, registry hub.Registry) (*Compliance, error) {
-	var definition frameworkMapFile
-	if err := json.Unmarshal(complianceFrameworkMapJSON, &definition); err != nil {
-		return nil, fmt.Errorf("decode bundled compliance map: %w", err)
+func NewCompliance(index hub.Index, registry hub.Registry, frameworks FrameworkSource) *Compliance {
+	compliance := &Compliance{index: index, registry: registry, frameworks: frameworks, knownControls: map[string]struct{}{}}
+	for _, id := range frameworks.BundledControlIDs() {
+		compliance.knownControls[id] = struct{}{}
 	}
-	if definition.Version != complianceMapVersion {
-		return nil, fmt.Errorf("bundled compliance map version is %q, want %q", definition.Version, complianceMapVersion)
-	}
-	if len(definition.Frameworks) == 0 {
-		return nil, fmt.Errorf("bundled compliance map has no frameworks")
-	}
-
-	compliance := &Compliance{
-		index:         index,
-		registry:      registry,
-		knownControls: map[string]struct{}{},
-	}
-	for name, controlIDs := range definition.Frameworks {
-		if name == "" || len(controlIDs) == 0 {
-			return nil, fmt.Errorf("bundled compliance map has an empty framework or control list")
-		}
-		ids := slices.Clone(controlIDs)
-		slices.Sort(ids)
-		ids = slices.Compact(ids)
-		for _, id := range ids {
-			if id == "" {
-				return nil, fmt.Errorf("bundled compliance map framework %q has an empty control ID", name)
-			}
-			compliance.knownControls[id] = struct{}{}
-		}
-		compliance.frameworks = append(compliance.frameworks, frameworkDefinition{name: name, controlIDs: ids})
-	}
-	slices.SortFunc(compliance.frameworks, func(a, b frameworkDefinition) int {
-		return strings.Compare(a.name, b.name)
-	})
-	return compliance, nil
-}
-
-// Framework is a framework of the bundled map with its control IDs, sorted.
-type Framework struct {
-	Name       string
-	ControlIDs []string
-}
-
-// Frameworks returns the bundled frameworks ordered by name.
-func (c *Compliance) Frameworks() []Framework {
-	frameworks := make([]Framework, 0, len(c.frameworks))
-	for _, framework := range c.frameworks {
-		frameworks = append(frameworks, Framework{Name: framework.name, ControlIDs: slices.Clone(framework.controlIDs)})
-	}
-	return frameworks
+	return compliance
 }
 
 // Summaries scores the frameworks named in frameworks, matched in any case, or all of them when it is empty.
+// It scores as the Kubescape CLI does, so a framework made after the scans scores at once.
 func (c *Compliance) Summaries(ctx context.Context, filter Filter, frameworks []string) ([]ClusterCompliance, error) {
-	shown := c.frameworks
+	shown, err := c.frameworks.Frameworks(ctx)
+	if err != nil {
+		return nil, err
+	}
 	if len(frameworks) > 0 {
-		shown = slices.DeleteFunc(slices.Clone(c.frameworks), func(framework frameworkDefinition) bool {
-			return !slices.ContainsFunc(frameworks, func(name string) bool { return strings.EqualFold(name, framework.name) })
+		shown = slices.DeleteFunc(shown, func(framework hub.Framework) bool {
+			return !slices.ContainsFunc(frameworks, func(name string) bool { return strings.EqualFold(name, framework.Name) })
 		})
 	}
 	selected, err := c.selectedSummaries(ctx, filter)
@@ -179,11 +131,11 @@ func (c *Compliance) Summaries(ctx context.Context, filter Filter, frameworks []
 		frameworkScores := make([]FrameworkScore, 0, len(shown))
 		for _, framework := range shown {
 			sum := 0.0
-			for _, id := range framework.controlIDs {
+			for _, id := range framework.ControlIDs {
 				sum += frameworkControlScore(counts[id])
 			}
 			frameworkScores = append(frameworkScores, FrameworkScore{
-				Name: framework.name, Score: sum / float64(len(framework.controlIDs)),
+				Name: framework.Name, Custom: framework.Custom, Score: sum / float64(len(framework.ControlIDs)),
 			})
 		}
 		result = append(result, ClusterCompliance{Cluster: selected[start].clusterName, Frameworks: frameworkScores})
@@ -300,11 +252,10 @@ func (c *Compliance) selectedSummaries(ctx context.Context, filter Filter) ([]se
 	return selected, nil
 }
 
+// frameworkControlScore is GetControlComplianceScore of opa-utils: a control without failed or skipped rows passed,
+// also when it has no row at all.
 func frameworkControlScore(count controlCounts) float64 {
-	if count.total == 0 {
-		return 0
-	}
-	if count.failed == 0 && count.skipped == 0 && count.passed > 0 {
+	if count.failed == 0 && count.skipped == 0 {
 		return 100
 	}
 	return 100 * float64(count.passed) / float64(count.total)

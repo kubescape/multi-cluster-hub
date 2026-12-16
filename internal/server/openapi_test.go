@@ -31,14 +31,7 @@ var notInSpec = []string{
 }
 
 // notBuilt maps operations of the spec that have no route yet to the task that builds them.
-var notBuilt = map[string]string{
-	"POST /api/v1/frameworks":               "T5.9",
-	"POST /api/v1/frameworks/import":        "T5.9",
-	"GET /api/v1/frameworks/{framework}":    "T5.9",
-	"PUT /api/v1/frameworks/{framework}":    "T5.9",
-	"DELETE /api/v1/frameworks/{framework}": "T5.9",
-	"GET /api/v1/controls":                  "T5.9",
-}
+var notBuilt = map[string]string{}
 
 // TestMain fails the run when a response of callAs disagrees with the spec.
 func TestMain(m *testing.M) {

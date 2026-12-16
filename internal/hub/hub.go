@@ -63,6 +63,15 @@ type Cluster struct {
 	PassInterval *time.Duration
 }
 
+// Framework is a compliance framework: a named list of Kubescape control IDs.
+type Framework struct {
+	Name        string
+	Description string
+	ControlIDs  []string
+	// Custom marks a framework made in the hub rather than bundled with it.
+	Custom bool
+}
+
 // ChecksumFunc hashes an object the way member clusters do.
 type ChecksumFunc func(object []byte) (string, error)
 
@@ -168,4 +177,19 @@ type Registry interface {
 	Touch(ctx context.Context, id ClusterID) error
 	// SetPassInterval sets the cluster's own interval, or clears it with nil. It returns ErrNotFound for an unknown cluster.
 	SetPassInterval(ctx context.Context, id ClusterID, interval *time.Duration) error
+}
+
+// FrameworkStore holds the custom frameworks. A name is unique in any case, and every method matches it in any case.
+// The store keeps a framework as it is given and returns it with Custom set.
+type FrameworkStore interface {
+	// Create stores a new framework, or returns ErrAlreadyExists when its name is taken.
+	Create(ctx context.Context, framework Framework) error
+	// Get returns the framework, or ErrNotFound.
+	Get(ctx context.Context, name string) (Framework, error)
+	// List returns every framework ordered by name, byte by byte.
+	List(ctx context.Context) ([]Framework, error)
+	// Replace changes the description and the control IDs of the framework of that name, or returns ErrNotFound.
+	Replace(ctx context.Context, framework Framework) error
+	// Delete removes the framework, or returns ErrNotFound.
+	Delete(ctx context.Context, name string) error
 }

@@ -1,0 +1,29 @@
+{
+  "version": "regolibrary/v0.0.1",
+  "frameworks": [
+    {
+      "name": "NSA",
+      "description": "Implement NSA security advices for K8s",
+      "controls": ["C-0001", "C-0002", "C-0004", "C-0012"]
+    },
+    {
+      "name": "MITRE",
+      "description": "",
+      "controls": ["C-0012", "C-0014"]
+    },
+    {
+      "name": "cis-v1.12.0",
+      "description": "CIS Kubernetes Benchmark v1.12.0",
+      "controls": ["C-0013", "C-0038"]
+    }
+  ],
+  "controls": [
+    {"id": "C-0001", "name": "Forbidden Container Registries", "severity": "High"},
+    {"id": "C-0002", "name": "Prevent containers from allowing command execution", "severity": "Medium"},
+    {"id": "C-0004", "name": "Resources memory limit and request", "severity": "High"},
+    {"id": "C-0012", "name": "Applications credentials in configuration files", "severity": "High"},
+    {"id": "C-0013", "name": "Non-root containers", "severity": "Medium"},
+    {"id": "C-0014", "name": "Access Kubernetes dashboard", "severity": "Low"},
+    {"id": "C-0038", "name": "Host PID/IPC privileges", "severity": "High"}
+  ]
+}

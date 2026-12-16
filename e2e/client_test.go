@@ -21,6 +21,7 @@ import (
 
 	"github.com/gobwas/ws"
 	"github.com/kubescape/multi-cluster-hub/internal/extract"
+	"github.com/kubescape/multi-cluster-hub/internal/frameworks"
 	"github.com/kubescape/multi-cluster-hub/internal/hub"
 	"github.com/kubescape/multi-cluster-hub/internal/ingest"
 	"github.com/kubescape/multi-cluster-hub/internal/s3store"
@@ -89,10 +90,11 @@ func startLocalHubWithPasses(t *testing.T, interval, grace time.Duration, messag
 	if err != nil {
 		t.Fatal(err)
 	}
-	compliance, err := views.NewCompliance(index, registry)
+	frameworkService, err := frameworks.New(sqlstore.NewFrameworkStore(db), frameworks.Regolibrary)
 	if err != nil {
 		t.Fatal(err)
 	}
+	compliance := views.NewCompliance(index, registry, frameworkService)
 	vulnerabilities := views.NewVulnerabilities(index, registry)
 	workloads := views.NewWorkloads(vulnerabilities, compliance)
 	local := &localHub{ingester: ingester, blobs: blobs, registry: registry, credentials: sqlstore.NewCredentialStore(db)}
@@ -114,6 +116,7 @@ func startLocalHubWithPasses(t *testing.T, interval, grace time.Duration, messag
 		Objects:             ingester,
 		Ingester:            ingester,
 		Compliance:          compliance,
+		Frameworks:          frameworkService,
 		Vulnerabilities:     vulnerabilities,
 		Workloads:           workloads,
 		DefaultPassInterval: interval,

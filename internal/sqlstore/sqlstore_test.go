@@ -54,7 +54,7 @@ func TestMigrateCreatesTheSchema(t *testing.T) {
 	}
 	want := []string{
 		"clusters", "config_scan_controls", "config_scan_summaries", "credentials",
-		"objects", "schema_migrations", "settings", "vuln_summaries",
+		"frameworks", "objects", "schema_migrations", "settings", "vuln_summaries",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("tables = %v, want %v", got, want)

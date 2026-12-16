@@ -28,10 +28,7 @@ func vulnerabilitiesHandler(t *testing.T) http.Handler {
 	if err != nil {
 		t.Fatal(err)
 	}
-	compliance, err := views.NewCompliance(index, s.registry)
-	if err != nil {
-		t.Fatal(err)
-	}
+	compliance := views.NewCompliance(index, s.registry, s.frameworkService(t))
 	vulnerabilities := views.NewVulnerabilities(index, s.registry)
 	workloads := views.NewWorkloads(vulnerabilities, compliance)
 	return NewHandler(Options{

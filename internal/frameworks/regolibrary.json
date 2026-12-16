@@ -1,0 +1,2488 @@
+{
+  "version": "regolibrary/v2.0.39",
+  "frameworks": [
+    {
+      "name": "AgentRuntimeHardening",
+      "description": "Evidence-based posture checks for Agent Sandbox and Agent Substrate custom resources.",
+      "controls": [
+        "C-0297",
+        "C-0309",
+        "C-0311",
+        "C-0312",
+        "C-0313",
+        "C-0314",
+        "C-0315",
+        "C-0316",
+        "C-0317"
+      ]
+    },
+    {
+      "name": "AllControls",
+      "description": "Contains all the controls from all the frameworks",
+      "controls": [
+        "C-0001",
+        "C-0002",
+        "C-0004",
+        "C-0005",
+        "C-0007",
+        "C-0009",
+        "C-0012",
+        "C-0013",
+        "C-0014",
+        "C-0015",
+        "C-0016",
+        "C-0017",
+        "C-0018",
+        "C-0020",
+        "C-0021",
+        "C-0026",
+        "C-0030",
+        "C-0031",
+        "C-0034",
+        "C-0035",
+        "C-0036",
+        "C-0037",
+        "C-0038",
+        "C-0039",
+        "C-0041",
+        "C-0042",
+        "C-0044",
+        "C-0045",
+        "C-0046",
+        "C-0048",
+        "C-0049",
+        "C-0050",
+        "C-0052",
+        "C-0053",
+        "C-0054",
+        "C-0055",
+        "C-0056",
+        "C-0057",
+        "C-0058",
+        "C-0059",
+        "C-0061",
+        "C-0062",
+        "C-0063",
+        "C-0065",
+        "C-0066",
+        "C-0067",
+        "C-0068",
+        "C-0069",
+        "C-0070",
+        "C-0073",
+        "C-0074",
+        "C-0075",
+        "C-0076",
+        "C-0077",
+        "C-0078",
+        "C-0079",
+        "C-0081",
+        "C-0083",
+        "C-0084",
+        "C-0085",
+        "C-0087",
+        "C-0088",
+        "C-0089",
+        "C-0090",
+        "C-0091",
+        "C-0092",
+        "C-0093",
+        "C-0094",
+        "C-0095",
+        "C-0096",
+        "C-0097",
+        "C-0098",
+        "C-0099",
+        "C-0100",
+        "C-0101",
+        "C-0102",
+        "C-0103",
+        "C-0104",
+        "C-0105",
+        "C-0106",
+        "C-0107",
+        "C-0108",
+        "C-0109",
+        "C-0110",
+        "C-0111",
+        "C-0112",
+        "C-0113",
+        "C-0114",
+        "C-0115",
+        "C-0116",
+        "C-0117",
+        "C-0118",
+        "C-0119",
+        "C-0120",
+        "C-0121",
+        "C-0122",
+        "C-0123",
+        "C-0124",
+        "C-0125",
+        "C-0126",
+        "C-0127",
+        "C-0128",
+        "C-0129",
+        "C-0130",
+        "C-0131",
+        "C-0132",
+        "C-0133",
+        "C-0134",
+        "C-0135",
+        "C-0136",
+        "C-0137",
+        "C-0138",
+        "C-0139",
+        "C-0140",
+        "C-0141",
+        "C-0142",
+        "C-0143",
+        "C-0144",
+        "C-0145",
+        "C-0146",
+        "C-0147",
+        "C-0148",
+        "C-0149",
+        "C-0150",
+        "C-0151",
+        "C-0152",
+        "C-0153",
+        "C-0154",
+        "C-0155",
+        "C-0156",
+        "C-0157",
+        "C-0158",
+        "C-0159",
+        "C-0160",
+        "C-0161",
+        "C-0162",
+        "C-0163",
+        "C-0164",
+        "C-0165",
+        "C-0166",
+        "C-0167",
+        "C-0168",
+        "C-0169",
+        "C-0170",
+        "C-0171",
+        "C-0172",
+        "C-0173",
+        "C-0174",
+        "C-0175",
+        "C-0176",
+        "C-0177",
+        "C-0178",
+        "C-0179",
+        "C-0180",
+        "C-0181",
+        "C-0182",
+        "C-0183",
+        "C-0184",
+        "C-0185",
+        "C-0186",
+        "C-0187",
+        "C-0188",
+        "C-0189",
+        "C-0190",
+        "C-0191",
+        "C-0192",
+        "C-0193",
+        "C-0194",
+        "C-0195",
+        "C-0196",
+        "C-0197",
+        "C-0198",
+        "C-0199",
+        "C-0200",
+        "C-0201",
+        "C-0202",
+        "C-0203",
+        "C-0204",
+        "C-0205",
+        "C-0206",
+        "C-0207",
+        "C-0208",
+        "C-0209",
+        "C-0210",
+        "C-0211",
+        "C-0212",
+        "C-0213",
+        "C-0214",
+        "C-0215",
+        "C-0216",
+        "C-0217",
+        "C-0218",
+        "C-0219",
+        "C-0220",
+        "C-0221",
+        "C-0222",
+        "C-0223",
+        "C-0225",
+        "C-0226",
+        "C-0227",
+        "C-0228",
+        "C-0229",
+        "C-0230",
+        "C-0231",
+        "C-0232",
+        "C-0233",
+        "C-0234",
+        "C-0235",
+        "C-0236",
+        "C-0237",
+        "C-0238",
+        "C-0239",
+        "C-0240",
+        "C-0241",
+        "C-0242",
+        "C-0243",
+        "C-0244",
+        "C-0245",
+        "C-0246",
+        "C-0247",
+        "C-0248",
+        "C-0249",
+        "C-0250",
+        "C-0251",
+        "C-0252",
+        "C-0253",
+        "C-0254",
+        "C-0255",
+        "C-0256",
+        "C-0257",
+        "C-0258",
+        "C-0259",
+        "C-0260",
+        "C-0261",
+        "C-0262",
+        "C-0263",
+        "C-0264",
+        "C-0265",
+        "C-0266",
+        "C-0267",
+        "C-0268",
+        "C-0269",
+        "C-0270",
+        "C-0271",
+        "C-0272",
+        "C-0273",
+        "C-0274",
+        "C-0275",
+        "C-0276",
+        "C-0277",
+        "C-0278",
+        "C-0279",
+        "C-0280",
+        "C-0281",
+        "C-0282",
+        "C-0283",
+        "C-0284",
+        "C-0285",
+        "C-0286",
+        "C-0287",
+        "C-0288",
+        "C-0289",
+        "C-0290",
+        "C-0291",
+        "C-0292",
+        "C-0293",
+        "C-0294",
+        "C-0295",
+        "C-0296",
+        "C-0297",
+        "C-0298",
+        "C-0299",
+        "C-0300",
+        "C-0301",
+        "C-0302",
+        "C-0303",
+        "C-0304",
+        "C-0305",
+        "C-0306",
+        "C-0307",
+        "C-0308",
+        "C-0309",
+        "C-0311",
+        "C-0312",
+        "C-0313",
+        "C-0314",
+        "C-0315",
+        "C-0316",
+        "C-0317",
+        "C-0318"
+      ]
+    },
+    {
+      "name": "ArmoBest",
+      "description": "",
+      "controls": [
+        "C-0002",
+        "C-0005",
+        "C-0012",
+        "C-0013",
+        "C-0016",
+        "C-0017",
+        "C-0030",
+        "C-0034",
+        "C-0035",
+        "C-0038",
+        "C-0041",
+        "C-0044",
+        "C-0046",
+        "C-0049",
+        "C-0054",
+        "C-0055",
+        "C-0057",
+        "C-0058",
+        "C-0059",
+        "C-0061",
+        "C-0062",
+        "C-0063",
+        "C-0065",
+        "C-0066",
+        "C-0067",
+        "C-0068",
+        "C-0069",
+        "C-0070",
+        "C-0078",
+        "C-0079",
+        "C-0081",
+        "C-0087",
+        "C-0089",
+        "C-0091",
+        "C-0236",
+        "C-0237",
+        "C-0270",
+        "C-0271",
+        "C-0292",
+        "C-0306"
+      ]
+    },
+    {
+      "name": "DevOpsBest",
+      "description": "",
+      "controls": [
+        "C-0018",
+        "C-0044",
+        "C-0056",
+        "C-0061",
+        "C-0073",
+        "C-0074",
+        "C-0075",
+        "C-0076",
+        "C-0077",
+        "C-0253",
+        "C-0268",
+        "C-0269",
+        "C-0270",
+        "C-0271",
+        "C-0292",
+        "C-0293",
+        "C-0294",
+        "C-0295",
+        "C-0296",
+        "C-0298",
+        "C-0299",
+        "C-0300",
+        "C-0302",
+        "C-0305",
+        "C-0307"
+      ]
+    },
+    {
+      "name": "ISM",
+      "description": "Kubernetes-observable evidence for controls in the Australian Signals Directorate's Information Security Manual (ISM), September 2026 (OSCAL v2026.09.4) - https://www.cyber.gov.au/ism. Findings are partial evidence only; they do not establish ISM compliance.",
+      "controls": [
+        "C-0013",
+        "C-0016",
+        "C-0017",
+        "C-0030",
+        "C-0038",
+        "C-0041",
+        "C-0044",
+        "C-0046",
+        "C-0048",
+        "C-0057",
+        "C-0078",
+        "C-0185",
+        "C-0187",
+        "C-0189",
+        "C-0210"
+      ]
+    },
+    {
+      "name": "MITRE",
+      "description": "Testing MITRE for Kubernetes as suggested by microsoft in https://www.microsoft.com/security/blog/wp-content/uploads/2020/04/k8s-matrix.png",
+      "controls": [
+        "C-0002",
+        "C-0007",
+        "C-0012",
+        "C-0014",
+        "C-0015",
+        "C-0020",
+        "C-0021",
+        "C-0026",
+        "C-0031",
+        "C-0035",
+        "C-0036",
+        "C-0037",
+        "C-0039",
+        "C-0042",
+        "C-0045",
+        "C-0048",
+        "C-0052",
+        "C-0053",
+        "C-0054",
+        "C-0057",
+        "C-0058",
+        "C-0059",
+        "C-0066",
+        "C-0067",
+        "C-0068",
+        "C-0069",
+        "C-0070"
+      ]
+    },
+    {
+      "name": "NSA",
+      "description": "Implement NSA security advices for K8s",
+      "controls": [
+        "C-0002",
+        "C-0005",
+        "C-0012",
+        "C-0013",
+        "C-0016",
+        "C-0017",
+        "C-0030",
+        "C-0034",
+        "C-0035",
+        "C-0038",
+        "C-0041",
+        "C-0044",
+        "C-0046",
+        "C-0054",
+        "C-0055",
+        "C-0057",
+        "C-0058",
+        "C-0059",
+        "C-0066",
+        "C-0067",
+        "C-0068",
+        "C-0069",
+        "C-0070",
+        "C-0270",
+        "C-0271",
+        "C-0292"
+      ]
+    },
+    {
+      "name": "SOC2",
+      "description": "SOC2 compliance related controls",
+      "controls": [
+        "C-0012",
+        "C-0035",
+        "C-0067",
+        "C-0186",
+        "C-0260",
+        "C-0263",
+        "C-0264"
+      ]
+    },
+    {
+      "name": "cis-aks-t1.2.0",
+      "description": "Testing CIS for Azure Kubernetes Service (AKS) as suggested by CIS benchmark: https://workbench.cisecurity.org/benchmarks/9058",
+      "controls": [
+        "C-0078",
+        "C-0088",
+        "C-0167",
+        "C-0171",
+        "C-0172",
+        "C-0173",
+        "C-0174",
+        "C-0175",
+        "C-0176",
+        "C-0177",
+        "C-0178",
+        "C-0179",
+        "C-0180",
+        "C-0182",
+        "C-0183",
+        "C-0185",
+        "C-0186",
+        "C-0187",
+        "C-0188",
+        "C-0189",
+        "C-0190",
+        "C-0201",
+        "C-0205",
+        "C-0206",
+        "C-0207",
+        "C-0208",
+        "C-0209",
+        "C-0211",
+        "C-0212",
+        "C-0213",
+        "C-0214",
+        "C-0215",
+        "C-0216",
+        "C-0217",
+        "C-0218",
+        "C-0219",
+        "C-0235",
+        "C-0238",
+        "C-0239",
+        "C-0240",
+        "C-0241",
+        "C-0242",
+        "C-0243",
+        "C-0244",
+        "C-0245",
+        "C-0247",
+        "C-0248",
+        "C-0249",
+        "C-0250",
+        "C-0251",
+        "C-0252",
+        "C-0254"
+      ]
+    },
+    {
+      "name": "cis-aks-t1.8.0",
+      "description": "Testing CIS for Azure Kubernetes Service (AKS) as suggested by CIS benchmark: https://workbench.cisecurity.org/benchmarks/9058",
+      "controls": [
+        "C-0078",
+        "C-0088",
+        "C-0167",
+        "C-0171",
+        "C-0172",
+        "C-0173",
+        "C-0174",
+        "C-0175",
+        "C-0176",
+        "C-0177",
+        "C-0178",
+        "C-0179",
+        "C-0180",
+        "C-0182",
+        "C-0183",
+        "C-0185",
+        "C-0186",
+        "C-0187",
+        "C-0188",
+        "C-0189",
+        "C-0190",
+        "C-0201",
+        "C-0205",
+        "C-0206",
+        "C-0207",
+        "C-0208",
+        "C-0209",
+        "C-0211",
+        "C-0212",
+        "C-0213",
+        "C-0214",
+        "C-0215",
+        "C-0216",
+        "C-0217",
+        "C-0218",
+        "C-0219",
+        "C-0235",
+        "C-0238",
+        "C-0239",
+        "C-0240",
+        "C-0241",
+        "C-0242",
+        "C-0243",
+        "C-0244",
+        "C-0245",
+        "C-0247",
+        "C-0248",
+        "C-0249",
+        "C-0250",
+        "C-0251",
+        "C-0252",
+        "C-0254",
+        "C-0279",
+        "C-0280",
+        "C-0281",
+        "C-0282"
+      ]
+    },
+    {
+      "name": "cis-eks-t1.7.0",
+      "description": "Testing CIS for Amazon Elastic Kubernetes Service (EKS) as suggested by CIS benchmark: https://workbench.cisecurity.org/benchmarks/20537",
+      "controls": [
+        "C-0066",
+        "C-0067",
+        "C-0078",
+        "C-0167",
+        "C-0171",
+        "C-0172",
+        "C-0173",
+        "C-0174",
+        "C-0175",
+        "C-0176",
+        "C-0178",
+        "C-0180",
+        "C-0181",
+        "C-0183",
+        "C-0185",
+        "C-0186",
+        "C-0187",
+        "C-0188",
+        "C-0189",
+        "C-0190",
+        "C-0191",
+        "C-0193",
+        "C-0194",
+        "C-0195",
+        "C-0196",
+        "C-0197",
+        "C-0205",
+        "C-0206",
+        "C-0207",
+        "C-0209",
+        "C-0212",
+        "C-0221",
+        "C-0222",
+        "C-0223",
+        "C-0225",
+        "C-0227",
+        "C-0228",
+        "C-0229",
+        "C-0230",
+        "C-0231",
+        "C-0232",
+        "C-0234",
+        "C-0235",
+        "C-0238",
+        "C-0285"
+      ]
+    },
+    {
+      "name": "cis-eks-t1.8.0",
+      "description": "Testing CIS for Amazon Elastic Kubernetes Service (EKS) as suggested by CIS benchmark: https://workbench.cisecurity.org/benchmarks/20537",
+      "controls": [
+        "C-0066",
+        "C-0067",
+        "C-0078",
+        "C-0167",
+        "C-0171",
+        "C-0172",
+        "C-0173",
+        "C-0174",
+        "C-0175",
+        "C-0176",
+        "C-0178",
+        "C-0180",
+        "C-0181",
+        "C-0183",
+        "C-0185",
+        "C-0186",
+        "C-0187",
+        "C-0188",
+        "C-0189",
+        "C-0190",
+        "C-0191",
+        "C-0193",
+        "C-0194",
+        "C-0195",
+        "C-0196",
+        "C-0197",
+        "C-0205",
+        "C-0206",
+        "C-0207",
+        "C-0209",
+        "C-0212",
+        "C-0221",
+        "C-0222",
+        "C-0223",
+        "C-0225",
+        "C-0227",
+        "C-0228",
+        "C-0229",
+        "C-0230",
+        "C-0231",
+        "C-0232",
+        "C-0234",
+        "C-0235",
+        "C-0238",
+        "C-0278",
+        "C-0279",
+        "C-0281",
+        "C-0282",
+        "C-0285"
+      ]
+    },
+    {
+      "name": "cis-gke-v1.9.0",
+      "description": "CIS Benchmark for Google Kubernetes Engine (GKE) v1.9.0 as suggested by CIS benchmark: https://workbench.cisecurity.org/benchmarks/24112",
+      "controls": [
+        "C-0014",
+        "C-0066",
+        "C-0067",
+        "C-0078",
+        "C-0088",
+        "C-0164",
+        "C-0165",
+        "C-0171",
+        "C-0185",
+        "C-0186",
+        "C-0187",
+        "C-0189",
+        "C-0190",
+        "C-0191",
+        "C-0192",
+        "C-0205",
+        "C-0206",
+        "C-0207",
+        "C-0209",
+        "C-0210",
+        "C-0211",
+        "C-0212",
+        "C-0221",
+        "C-0223",
+        "C-0225",
+        "C-0226",
+        "C-0227",
+        "C-0228",
+        "C-0229",
+        "C-0231",
+        "C-0232",
+        "C-0233",
+        "C-0234",
+        "C-0235",
+        "C-0246",
+        "C-0262",
+        "C-0265",
+        "C-0286",
+        "C-0289",
+        "C-0308"
+      ]
+    },
+    {
+      "name": "cis-v1.10.0",
+      "description": "Testing CIS for Kubernetes as suggested by CIS in https://workbench.cisecurity.org/benchmarks/17568",
+      "controls": [
+        "C-0041",
+        "C-0092",
+        "C-0093",
+        "C-0094",
+        "C-0095",
+        "C-0096",
+        "C-0097",
+        "C-0098",
+        "C-0099",
+        "C-0100",
+        "C-0101",
+        "C-0102",
+        "C-0103",
+        "C-0104",
+        "C-0105",
+        "C-0106",
+        "C-0107",
+        "C-0108",
+        "C-0109",
+        "C-0110",
+        "C-0111",
+        "C-0112",
+        "C-0113",
+        "C-0114",
+        "C-0116",
+        "C-0117",
+        "C-0118",
+        "C-0119",
+        "C-0120",
+        "C-0121",
+        "C-0122",
+        "C-0123",
+        "C-0125",
+        "C-0126",
+        "C-0127",
+        "C-0129",
+        "C-0130",
+        "C-0131",
+        "C-0132",
+        "C-0133",
+        "C-0134",
+        "C-0135",
+        "C-0136",
+        "C-0137",
+        "C-0138",
+        "C-0139",
+        "C-0140",
+        "C-0141",
+        "C-0142",
+        "C-0144",
+        "C-0145",
+        "C-0146",
+        "C-0147",
+        "C-0148",
+        "C-0149",
+        "C-0150",
+        "C-0151",
+        "C-0152",
+        "C-0153",
+        "C-0154",
+        "C-0155",
+        "C-0156",
+        "C-0157",
+        "C-0158",
+        "C-0159",
+        "C-0160",
+        "C-0161",
+        "C-0162",
+        "C-0163",
+        "C-0164",
+        "C-0165",
+        "C-0166",
+        "C-0167",
+        "C-0168",
+        "C-0169",
+        "C-0170",
+        "C-0171",
+        "C-0172",
+        "C-0173",
+        "C-0174",
+        "C-0175",
+        "C-0176",
+        "C-0178",
+        "C-0179",
+        "C-0180",
+        "C-0181",
+        "C-0182",
+        "C-0183",
+        "C-0184",
+        "C-0185",
+        "C-0186",
+        "C-0187",
+        "C-0188",
+        "C-0189",
+        "C-0190",
+        "C-0191",
+        "C-0192",
+        "C-0193",
+        "C-0197",
+        "C-0198",
+        "C-0199",
+        "C-0200",
+        "C-0201",
+        "C-0202",
+        "C-0203",
+        "C-0204",
+        "C-0205",
+        "C-0206",
+        "C-0207",
+        "C-0208",
+        "C-0209",
+        "C-0210",
+        "C-0211",
+        "C-0212",
+        "C-0246",
+        "C-0275",
+        "C-0276",
+        "C-0277",
+        "C-0278",
+        "C-0279",
+        "C-0280",
+        "C-0281",
+        "C-0282",
+        "C-0283",
+        "C-0284",
+        "C-0286",
+        "C-0287",
+        "C-0288",
+        "C-0289"
+      ]
+    },
+    {
+      "name": "cis-v1.12.0",
+      "description": "CIS Kubernetes Benchmark v1.12.0 - https://workbench.cisecurity.org/benchmarks",
+      "controls": [
+        "C-0041",
+        "C-0092",
+        "C-0093",
+        "C-0094",
+        "C-0095",
+        "C-0096",
+        "C-0097",
+        "C-0098",
+        "C-0099",
+        "C-0100",
+        "C-0101",
+        "C-0102",
+        "C-0103",
+        "C-0104",
+        "C-0105",
+        "C-0106",
+        "C-0107",
+        "C-0108",
+        "C-0109",
+        "C-0110",
+        "C-0111",
+        "C-0112",
+        "C-0113",
+        "C-0114",
+        "C-0116",
+        "C-0117",
+        "C-0118",
+        "C-0119",
+        "C-0120",
+        "C-0121",
+        "C-0122",
+        "C-0123",
+        "C-0125",
+        "C-0126",
+        "C-0127",
+        "C-0129",
+        "C-0130",
+        "C-0131",
+        "C-0132",
+        "C-0133",
+        "C-0134",
+        "C-0135",
+        "C-0136",
+        "C-0137",
+        "C-0138",
+        "C-0139",
+        "C-0140",
+        "C-0141",
+        "C-0142",
+        "C-0144",
+        "C-0145",
+        "C-0146",
+        "C-0147",
+        "C-0148",
+        "C-0149",
+        "C-0150",
+        "C-0151",
+        "C-0152",
+        "C-0153",
+        "C-0154",
+        "C-0155",
+        "C-0156",
+        "C-0157",
+        "C-0158",
+        "C-0159",
+        "C-0160",
+        "C-0161",
+        "C-0162",
+        "C-0163",
+        "C-0164",
+        "C-0165",
+        "C-0166",
+        "C-0167",
+        "C-0168",
+        "C-0169",
+        "C-0170",
+        "C-0171",
+        "C-0172",
+        "C-0173",
+        "C-0174",
+        "C-0175",
+        "C-0176",
+        "C-0178",
+        "C-0179",
+        "C-0180",
+        "C-0181",
+        "C-0182",
+        "C-0183",
+        "C-0184",
+        "C-0185",
+        "C-0186",
+        "C-0187",
+        "C-0188",
+        "C-0189",
+        "C-0190",
+        "C-0191",
+        "C-0192",
+        "C-0193",
+        "C-0197",
+        "C-0198",
+        "C-0199",
+        "C-0201",
+        "C-0202",
+        "C-0203",
+        "C-0204",
+        "C-0205",
+        "C-0206",
+        "C-0207",
+        "C-0208",
+        "C-0209",
+        "C-0210",
+        "C-0211",
+        "C-0212",
+        "C-0246",
+        "C-0275",
+        "C-0276",
+        "C-0277",
+        "C-0278",
+        "C-0279",
+        "C-0280",
+        "C-0281",
+        "C-0282",
+        "C-0283",
+        "C-0284",
+        "C-0286",
+        "C-0287",
+        "C-0288",
+        "C-0289",
+        "C-0290",
+        "C-0291",
+        "C-0318"
+      ]
+    }
+  ],
+  "controls": [
+    {
+      "id": "C-0001",
+      "name": "Forbidden Container Registries",
+      "severity": "High"
+    },
+    {
+      "id": "C-0002",
+      "name": "Prevent containers from allowing command execution",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0004",
+      "name": "Resources memory limit and request",
+      "severity": "High"
+    },
+    {
+      "id": "C-0005",
+      "name": "API server insecure port is enabled",
+      "severity": "Critical"
+    },
+    {
+      "id": "C-0007",
+      "name": "Roles with delete capabilities",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0009",
+      "name": "Resource limits",
+      "severity": "High"
+    },
+    {
+      "id": "C-0012",
+      "name": "Applications credentials in configuration files",
+      "severity": "High"
+    },
+    {
+      "id": "C-0013",
+      "name": "Non-root containers",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0014",
+      "name": "Access Kubernetes dashboard",
+      "severity": "Low"
+    },
+    {
+      "id": "C-0015",
+      "name": "List Kubernetes secrets",
+      "severity": "High"
+    },
+    {
+      "id": "C-0016",
+      "name": "Allow privilege escalation",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0017",
+      "name": "Immutable container filesystem",
+      "severity": "Low"
+    },
+    {
+      "id": "C-0018",
+      "name": "Configured readiness probe",
+      "severity": "Low"
+    },
+    {
+      "id": "C-0020",
+      "name": "Mount service principal",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0021",
+      "name": "Exposed sensitive interfaces",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0026",
+      "name": "Kubernetes CronJob",
+      "severity": "Low"
+    },
+    {
+      "id": "C-0030",
+      "name": "Ingress and Egress blocked",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0031",
+      "name": "Delete Kubernetes events",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0034",
+      "name": "Automatic mapping of service account",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0035",
+      "name": "Administrative Roles",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0036",
+      "name": "Validate admission controller (validating)",
+      "severity": "Low"
+    },
+    {
+      "id": "C-0037",
+      "name": "CoreDNS poisoning",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0038",
+      "name": "Host PID/IPC privileges",
+      "severity": "High"
+    },
+    {
+      "id": "C-0039",
+      "name": "Validate admission controller (mutating)",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0041",
+      "name": "HostNetwork access",
+      "severity": "High"
+    },
+    {
+      "id": "C-0042",
+      "name": "SSH server running inside container",
+      "severity": "Low"
+    },
+    {
+      "id": "C-0044",
+      "name": "Container hostPort",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0045",
+      "name": "Writable hostPath mount",
+      "severity": "High"
+    },
+    {
+      "id": "C-0046",
+      "name": "Insecure capabilities",
+      "severity": "High"
+    },
+    {
+      "id": "C-0048",
+      "name": "HostPath mount",
+      "severity": "High"
+    },
+    {
+      "id": "C-0049",
+      "name": "Network mapping",
+      "severity": "Low"
+    },
+    {
+      "id": "C-0050",
+      "name": "Resources CPU limit and request",
+      "severity": "High"
+    },
+    {
+      "id": "C-0052",
+      "name": "Instance Metadata API",
+      "severity": "High"
+    },
+    {
+      "id": "C-0053",
+      "name": "Access container service account",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0054",
+      "name": "Cluster internal networking",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0055",
+      "name": "Linux hardening",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0056",
+      "name": "Configured liveness probe",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0057",
+      "name": "Privileged container",
+      "severity": "High"
+    },
+    {
+      "id": "C-0058",
+      "name": "CVE-2021-25741 - Using symlink for arbitrary host file system access.",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0059",
+      "name": "CVE-2021-25742-nginx-ingress-snippet-annotation-vulnerability",
+      "severity": "High"
+    },
+    {
+      "id": "C-0061",
+      "name": "Pods in default namespace",
+      "severity": "Low"
+    },
+    {
+      "id": "C-0062",
+      "name": "Sudo in container entrypoint",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0063",
+      "name": "Portforwarding privileges",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0065",
+      "name": "No impersonation",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0066",
+      "name": "Secret/etcd encryption enabled",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0067",
+      "name": "Audit logs enabled",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0068",
+      "name": "PSP enabled",
+      "severity": "Low"
+    },
+    {
+      "id": "C-0069",
+      "name": "Disable anonymous access to Kubelet service",
+      "severity": "Critical"
+    },
+    {
+      "id": "C-0070",
+      "name": "Enforce Kubelet client TLS authentication",
+      "severity": "Critical"
+    },
+    {
+      "id": "C-0073",
+      "name": "Naked pods",
+      "severity": "Low"
+    },
+    {
+      "id": "C-0074",
+      "name": "Container runtime socket mounted",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0075",
+      "name": "Image pull policy on latest tag",
+      "severity": "Low"
+    },
+    {
+      "id": "C-0076",
+      "name": "Label usage for resources",
+      "severity": "Low"
+    },
+    {
+      "id": "C-0077",
+      "name": "K8s common labels usage",
+      "severity": "Low"
+    },
+    {
+      "id": "C-0078",
+      "name": "Images from allowed registry",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0079",
+      "name": "CVE-2022-0185-linux-kernel-container-escape",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0081",
+      "name": "CVE-2022-24348-argocddirtraversal",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0083",
+      "name": "Workloads with Critical vulnerabilities exposed to external traffic",
+      "severity": "High"
+    },
+    {
+      "id": "C-0084",
+      "name": "Workloads with RCE vulnerabilities exposed to external traffic",
+      "severity": "High"
+    },
+    {
+      "id": "C-0085",
+      "name": "Workloads with excessive amount of vulnerabilities",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0087",
+      "name": "CVE-2022-23648-containerd-fs-escape",
+      "severity": "High"
+    },
+    {
+      "id": "C-0088",
+      "name": "RBAC enabled",
+      "severity": "High"
+    },
+    {
+      "id": "C-0089",
+      "name": "CVE-2022-3172-aggregated-API-server-redirect",
+      "severity": "Low"
+    },
+    {
+      "id": "C-0090",
+      "name": "CVE-2022-39328-grafana-auth-bypass",
+      "severity": "Critical"
+    },
+    {
+      "id": "C-0091",
+      "name": "CVE-2022-47633-kyverno-signature-bypass",
+      "severity": "High"
+    },
+    {
+      "id": "C-0092",
+      "name": "Ensure that the API server pod specification file permissions are set to 600 or more restrictive",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0093",
+      "name": "Ensure that the API server pod specification file ownership is set to root:root",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0094",
+      "name": "Ensure that the controller manager pod specification file permissions are set to 600 or more restrictive",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0095",
+      "name": "Ensure that the controller manager pod specification file ownership is set to root:root",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0096",
+      "name": "Ensure that the scheduler pod specification file permissions are set to 600 or more restrictive",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0097",
+      "name": "Ensure that the scheduler pod specification file ownership is set to root:root",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0098",
+      "name": "Ensure that the etcd pod specification file permissions are set to 600 or more restrictive",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0099",
+      "name": "Ensure that the etcd pod specification file ownership is set to root:root",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0100",
+      "name": "Ensure that the Container Network Interface file permissions are set to 600 or more restrictive",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0101",
+      "name": "Ensure that the Container Network Interface file ownership is set to root:root",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0102",
+      "name": "Ensure that the etcd data directory permissions are set to 700 or more restrictive",
+      "severity": "High"
+    },
+    {
+      "id": "C-0103",
+      "name": "Ensure that the etcd data directory ownership is set to etcd:etcd",
+      "severity": "High"
+    },
+    {
+      "id": "C-0104",
+      "name": "Ensure that the admin.conf file permissions are set to 600",
+      "severity": "High"
+    },
+    {
+      "id": "C-0105",
+      "name": "Ensure that the admin.conf file ownership is set to root:root",
+      "severity": "High"
+    },
+    {
+      "id": "C-0106",
+      "name": "Ensure that the scheduler.conf file permissions are set to 600 or more restrictive",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0107",
+      "name": "Ensure that the scheduler.conf file ownership is set to root:root",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0108",
+      "name": "Ensure that the controller-manager.conf file permissions are set to 600 or more restrictive",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0109",
+      "name": "Ensure that the controller-manager.conf file ownership is set to root:root",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0110",
+      "name": "Ensure that the Kubernetes PKI directory and file ownership is set to root:root",
+      "severity": "High"
+    },
+    {
+      "id": "C-0111",
+      "name": "Ensure that the Kubernetes PKI certificate file permissions are set to 600 or more restrictive",
+      "severity": "High"
+    },
+    {
+      "id": "C-0112",
+      "name": "Ensure that the Kubernetes PKI key file permissions are set to 600",
+      "severity": "High"
+    },
+    {
+      "id": "C-0113",
+      "name": "Ensure that the API Server --anonymous-auth argument is set to false",
+      "severity": "High"
+    },
+    {
+      "id": "C-0114",
+      "name": "Ensure that the API Server --token-auth-file parameter is not set",
+      "severity": "High"
+    },
+    {
+      "id": "C-0115",
+      "name": "Ensure that the API Server --DenyServiceExternalIPs is not set",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0116",
+      "name": "Ensure that the API Server --kubelet-client-certificate and --kubelet-client-key arguments are set as appropriate",
+      "severity": "High"
+    },
+    {
+      "id": "C-0117",
+      "name": "Ensure that the API Server --kubelet-certificate-authority argument is set as appropriate",
+      "severity": "High"
+    },
+    {
+      "id": "C-0118",
+      "name": "Ensure that the API Server --authorization-mode argument is not set to AlwaysAllow",
+      "severity": "High"
+    },
+    {
+      "id": "C-0119",
+      "name": "Ensure that the API Server --authorization-mode argument includes Node",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0120",
+      "name": "Ensure that the API Server --authorization-mode argument includes RBAC",
+      "severity": "High"
+    },
+    {
+      "id": "C-0121",
+      "name": "Ensure that the admission control plugin EventRateLimit is set",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0122",
+      "name": "Ensure that the admission control plugin AlwaysAdmit is not set",
+      "severity": "High"
+    },
+    {
+      "id": "C-0123",
+      "name": "Ensure that the admission control plugin AlwaysPullImages is set",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0124",
+      "name": "Ensure that the admission control plugin SecurityContextDeny is set if PodSecurityPolicy is not used",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0125",
+      "name": "Ensure that the admission control plugin ServiceAccount is set",
+      "severity": "Low"
+    },
+    {
+      "id": "C-0126",
+      "name": "Ensure that the admission control plugin NamespaceLifecycle is set",
+      "severity": "Low"
+    },
+    {
+      "id": "C-0127",
+      "name": "Ensure that the admission control plugin NodeRestriction is set",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0128",
+      "name": "Ensure that the API Server --secure-port argument is not set to 0",
+      "severity": "High"
+    },
+    {
+      "id": "C-0129",
+      "name": "Ensure that the API Server --profiling argument is set to false",
+      "severity": "Low"
+    },
+    {
+      "id": "C-0130",
+      "name": "Ensure that the API Server --audit-log-path argument is set",
+      "severity": "High"
+    },
+    {
+      "id": "C-0131",
+      "name": "Ensure that the API Server --audit-log-maxage argument is set to 30 or as appropriate",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0132",
+      "name": "Ensure that the API Server --audit-log-maxbackup argument is set to 10 or as appropriate",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0133",
+      "name": "Ensure that the API Server --audit-log-maxsize argument is set to 100 or as appropriate",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0134",
+      "name": "Ensure that the API Server --request-timeout argument is set as appropriate",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0135",
+      "name": "Ensure that the API Server --service-account-lookup argument is set to true",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0136",
+      "name": "Ensure that the API Server --service-account-key-file argument is set as appropriate",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0137",
+      "name": "Ensure that the API Server --etcd-certfile and --etcd-keyfile arguments are set as appropriate",
+      "severity": "High"
+    },
+    {
+      "id": "C-0138",
+      "name": "Ensure that the API Server --tls-cert-file and --tls-private-key-file arguments are set as appropriate",
+      "severity": "High"
+    },
+    {
+      "id": "C-0139",
+      "name": "Ensure that the API Server --client-ca-file argument is set as appropriate",
+      "severity": "High"
+    },
+    {
+      "id": "C-0140",
+      "name": "Ensure that the API Server --etcd-cafile argument is set as appropriate",
+      "severity": "High"
+    },
+    {
+      "id": "C-0141",
+      "name": "Ensure that the API Server --encryption-provider-config argument is set as appropriate",
+      "severity": "High"
+    },
+    {
+      "id": "C-0142",
+      "name": "Ensure that encryption providers are appropriately configured",
+      "severity": "High"
+    },
+    {
+      "id": "C-0143",
+      "name": "Ensure that the API Server only makes use of Strong Cryptographic Ciphers",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0144",
+      "name": "Ensure that the Controller Manager --terminated-pod-gc-threshold argument is set as appropriate",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0145",
+      "name": "Ensure that the Controller Manager --profiling argument is set to false",
+      "severity": "Low"
+    },
+    {
+      "id": "C-0146",
+      "name": "Ensure that the Controller Manager --use-service-account-credentials argument is set to true",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0147",
+      "name": "Ensure that the Controller Manager --service-account-private-key-file argument is set as appropriate",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0148",
+      "name": "Ensure that the Controller Manager --root-ca-file argument is set as appropriate",
+      "severity": "High"
+    },
+    {
+      "id": "C-0149",
+      "name": "Ensure that the Controller Manager RotateKubeletServerCertificate argument is set to true",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0150",
+      "name": "Ensure that the Controller Manager --bind-address argument is set to 127.0.0.1",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0151",
+      "name": "Ensure that the Scheduler --profiling argument is set to false",
+      "severity": "Low"
+    },
+    {
+      "id": "C-0152",
+      "name": "Ensure that the Scheduler --bind-address argument is set to 127.0.0.1",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0153",
+      "name": "Ensure that the --cert-file and --key-file arguments are set as appropriate",
+      "severity": "High"
+    },
+    {
+      "id": "C-0154",
+      "name": "Ensure that the --client-cert-auth argument is set to true",
+      "severity": "High"
+    },
+    {
+      "id": "C-0155",
+      "name": "Ensure that the --auto-tls argument is not set to true",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0156",
+      "name": "Ensure that the --peer-cert-file and --peer-key-file arguments are set as appropriate",
+      "severity": "High"
+    },
+    {
+      "id": "C-0157",
+      "name": "Ensure that the --peer-client-cert-auth argument is set to true",
+      "severity": "High"
+    },
+    {
+      "id": "C-0158",
+      "name": "Ensure that the --peer-auto-tls argument is not set to true",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0159",
+      "name": "Ensure that a unique Certificate Authority is used for etcd",
+      "severity": "High"
+    },
+    {
+      "id": "C-0160",
+      "name": "Ensure that a minimal audit policy is created",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0161",
+      "name": "Ensure that the audit policy covers key security concerns",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0162",
+      "name": "Ensure that the kubelet service file permissions are set to 600 or more restrictive",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0163",
+      "name": "Ensure that the kubelet service file ownership is set to root:root",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0164",
+      "name": "If proxy kubeconfig file exists ensure permissions are set to 600 or more restrictive",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0165",
+      "name": "If proxy kubeconfig file exists ensure ownership is set to root:root",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0166",
+      "name": "Ensure that the --kubeconfig kubelet.conf file permissions are set to 600 or more restrictive",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0167",
+      "name": "Ensure that the --kubeconfig kubelet.conf file ownership is set to root:root",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0168",
+      "name": "Ensure that the certificate authorities file permissions are set to 600 or more restrictive",
+      "severity": "High"
+    },
+    {
+      "id": "C-0169",
+      "name": "Ensure that the client certificate authorities file ownership is set to root:root",
+      "severity": "High"
+    },
+    {
+      "id": "C-0170",
+      "name": "If the kubelet config.yaml configuration file is being used validate permissions set to 600 or more restrictive",
+      "severity": "High"
+    },
+    {
+      "id": "C-0171",
+      "name": "If the kubelet config.yaml configuration file is being used validate file ownership is set to root:root",
+      "severity": "High"
+    },
+    {
+      "id": "C-0172",
+      "name": "Ensure that the --anonymous-auth argument is set to false",
+      "severity": "High"
+    },
+    {
+      "id": "C-0173",
+      "name": "Ensure that the --authorization-mode argument is not set to AlwaysAllow",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0174",
+      "name": "Ensure that the --client-ca-file argument is set as appropriate",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0175",
+      "name": "Verify that the --read-only-port argument is set to 0",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0176",
+      "name": "Ensure that the --streaming-connection-idle-timeout argument is not set to 0",
+      "severity": "Low"
+    },
+    {
+      "id": "C-0177",
+      "name": "Ensure that the --protect-kernel-defaults argument is set to true",
+      "severity": "Low"
+    },
+    {
+      "id": "C-0178",
+      "name": "Ensure that the --make-iptables-util-chains argument is set to true",
+      "severity": "Low"
+    },
+    {
+      "id": "C-0179",
+      "name": "Ensure that the --hostname-override argument is not set",
+      "severity": "Low"
+    },
+    {
+      "id": "C-0180",
+      "name": "Ensure that the --event-qps argument is set to 0 or a level which ensures appropriate event capture",
+      "severity": "Low"
+    },
+    {
+      "id": "C-0181",
+      "name": "Ensure that the --tls-cert-file and --tls-private-key-file arguments are set as appropriate",
+      "severity": "High"
+    },
+    {
+      "id": "C-0182",
+      "name": "Ensure that the --rotate-certificates argument is not set to false",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0183",
+      "name": "Verify that the RotateKubeletServerCertificate argument is set to true",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0184",
+      "name": "Ensure that the Kubelet only makes use of Strong Cryptographic Ciphers",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0185",
+      "name": "Ensure that the cluster-admin role is only used where required",
+      "severity": "High"
+    },
+    {
+      "id": "C-0186",
+      "name": "Minimize access to secrets",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0187",
+      "name": "Minimize wildcard use in Roles and ClusterRoles",
+      "severity": "High"
+    },
+    {
+      "id": "C-0188",
+      "name": "Minimize access to create pods",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0189",
+      "name": "Ensure that default service accounts are not actively used",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0190",
+      "name": "Ensure that Service Account Tokens are only mounted where necessary",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0191",
+      "name": "Limit use of the Bind, Impersonate and Escalate permissions in the Kubernetes cluster",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0192",
+      "name": "Ensure that the cluster has at least one active policy control mechanism in place",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0193",
+      "name": "Minimize the admission of privileged containers",
+      "severity": "High"
+    },
+    {
+      "id": "C-0194",
+      "name": "Minimize the admission of containers wishing to share the host process ID namespace",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0195",
+      "name": "Minimize the admission of containers wishing to share the host IPC namespace",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0196",
+      "name": "Minimize the admission of containers wishing to share the host network namespace",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0197",
+      "name": "Minimize the admission of containers with allowPrivilegeEscalation",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0198",
+      "name": "Minimize the admission of root containers",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0199",
+      "name": "Minimize the admission of containers with the NET_RAW capability",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0200",
+      "name": "Minimize the admission of containers with added capabilities",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0201",
+      "name": "Minimize the admission of containers with capabilities assigned",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0202",
+      "name": "Minimize the admission of Windows HostProcess Containers",
+      "severity": "High"
+    },
+    {
+      "id": "C-0203",
+      "name": "Minimize the admission of HostPath volumes",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0204",
+      "name": "Minimize the admission of containers which use HostPorts",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0205",
+      "name": "Ensure that the CNI in use supports Network Policies",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0206",
+      "name": "Ensure that all Namespaces have Network Policies defined",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0207",
+      "name": "Prefer using secrets as files over secrets as environment variables",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0208",
+      "name": "Consider external secret storage",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0209",
+      "name": "Create administrative boundaries between resources using namespaces",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0210",
+      "name": "Ensure that the seccomp profile is set to docker/default in your pod definitions",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0211",
+      "name": "Apply Security Context to Your Pods and Containers",
+      "severity": "High"
+    },
+    {
+      "id": "C-0212",
+      "name": "The default namespace should not be used",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0213",
+      "name": "Minimize the admission of privileged containers",
+      "severity": "High"
+    },
+    {
+      "id": "C-0214",
+      "name": "Minimize the admission of containers wishing to share the host process ID namespace",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0215",
+      "name": "Minimize the admission of containers wishing to share the host IPC namespace",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0216",
+      "name": "Minimize the admission of containers wishing to share the host network namespace",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0217",
+      "name": "Minimize the admission of containers with allowPrivilegeEscalation",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0218",
+      "name": "Minimize the admission of root containers",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0219",
+      "name": "Minimize the admission of containers with added capabilities",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0220",
+      "name": "Minimize the admission of containers with capabilities assigned",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0221",
+      "name": "Ensure Image Vulnerability Scanning using Amazon ECR image scanning or a third party provider",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0222",
+      "name": "Minimize user access to Amazon ECR",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0223",
+      "name": "Minimize cluster access to read-only for Amazon ECR",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0225",
+      "name": "Prefer using dedicated EKS Service Accounts",
+      "severity": "High"
+    },
+    {
+      "id": "C-0226",
+      "name": "Prefer using a container-optimized OS when possible",
+      "severity": "Low"
+    },
+    {
+      "id": "C-0227",
+      "name": "Restrict Access to the Control Plane Endpoint",
+      "severity": "High"
+    },
+    {
+      "id": "C-0228",
+      "name": "Ensure clusters are created with Private Endpoint Enabled and Public Access Disabled",
+      "severity": "High"
+    },
+    {
+      "id": "C-0229",
+      "name": "Ensure clusters are created with Private Nodes",
+      "severity": "High"
+    },
+    {
+      "id": "C-0230",
+      "name": "Ensure Network Policy is Enabled and set as appropriate",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0231",
+      "name": "Encrypt traffic to HTTPS load balancers with TLS certificates",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0232",
+      "name": "Manage Kubernetes RBAC users with AWS IAM Authenticator for Kubernetes or Upgrade to AWS CLI v1.16.156",
+      "severity": "High"
+    },
+    {
+      "id": "C-0233",
+      "name": "Consider Fargate for running untrusted workloads",
+      "severity": "Low"
+    },
+    {
+      "id": "C-0234",
+      "name": "Consider external secret storage",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0235",
+      "name": "Ensure that the kubelet configuration file has permissions set to 644 or more restrictive",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0236",
+      "name": "Verify image signature",
+      "severity": "High"
+    },
+    {
+      "id": "C-0237",
+      "name": "Check if signature exists",
+      "severity": "High"
+    },
+    {
+      "id": "C-0238",
+      "name": "Ensure that the kubeconfig file permissions are set to 644 or more restrictive",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0239",
+      "name": "Prefer using dedicated AKS Service Accounts",
+      "severity": "High"
+    },
+    {
+      "id": "C-0240",
+      "name": "Ensure Network Policy is Enabled and set as appropriate",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0241",
+      "name": "Use Azure RBAC for Kubernetes Authorization.",
+      "severity": "High"
+    },
+    {
+      "id": "C-0242",
+      "name": "Hostile multi-tenant workloads",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0243",
+      "name": "Ensure Image Vulnerability Scanning using Azure Defender image scanning or a third party provider",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0244",
+      "name": "Ensure Kubernetes Secrets are encrypted",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0245",
+      "name": "Encrypt traffic to HTTPS load balancers with TLS certificates",
+      "severity": "High"
+    },
+    {
+      "id": "C-0246",
+      "name": "Avoid use of system:masters group",
+      "severity": "High"
+    },
+    {
+      "id": "C-0247",
+      "name": "Restrict Access to the Control Plane Endpoint",
+      "severity": "High"
+    },
+    {
+      "id": "C-0248",
+      "name": "Ensure clusters are created with Private Nodes",
+      "severity": "High"
+    },
+    {
+      "id": "C-0249",
+      "name": "Restrict untrusted workloads",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0250",
+      "name": "Minimize cluster access to read-only for Azure Container Registry (ACR)",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0251",
+      "name": "Minimize user access to Azure Container Registry (ACR)",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0252",
+      "name": "Ensure clusters are created with Private Endpoint Enabled and Public Access Disabled",
+      "severity": "High"
+    },
+    {
+      "id": "C-0253",
+      "name": "Deprecated Kubernetes image registry",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0254",
+      "name": "Enable audit Logs",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0255",
+      "name": "Workload with secret access",
+      "severity": "High"
+    },
+    {
+      "id": "C-0256",
+      "name": "External facing",
+      "severity": "High"
+    },
+    {
+      "id": "C-0257",
+      "name": "Workload with PVC access",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0258",
+      "name": "Workload with ConfigMap access",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0259",
+      "name": "Workload with credential access",
+      "severity": "High"
+    },
+    {
+      "id": "C-0260",
+      "name": "Missing network policy",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0261",
+      "name": "ServiceAccount token mounted",
+      "severity": "High"
+    },
+    {
+      "id": "C-0262",
+      "name": "Anonymous user has RoleBinding",
+      "severity": "High"
+    },
+    {
+      "id": "C-0263",
+      "name": "Ingress uses TLS",
+      "severity": "High"
+    },
+    {
+      "id": "C-0264",
+      "name": "PersistentVolume without encyption",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0265",
+      "name": "system:authenticated user has elevated roles",
+      "severity": "High"
+    },
+    {
+      "id": "C-0266",
+      "name": "Exposure to internet via Gateway API or Istio Ingress",
+      "severity": "High"
+    },
+    {
+      "id": "C-0267",
+      "name": "Workload with cluster takeover roles",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0268",
+      "name": "Ensure CPU requests are set",
+      "severity": "Low"
+    },
+    {
+      "id": "C-0269",
+      "name": "Ensure memory requests are set",
+      "severity": "Low"
+    },
+    {
+      "id": "C-0270",
+      "name": "Ensure CPU limits are set",
+      "severity": "High"
+    },
+    {
+      "id": "C-0271",
+      "name": "Ensure memory limits are set",
+      "severity": "High"
+    },
+    {
+      "id": "C-0272",
+      "name": "Workload with administrative roles",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0273",
+      "name": "Outdated Kubernetes version",
+      "severity": "Low"
+    },
+    {
+      "id": "C-0274",
+      "name": "Verify Authenticated Service",
+      "severity": "High"
+    },
+    {
+      "id": "C-0275",
+      "name": "Minimize the admission of containers wishing to share the host process ID namespace",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0276",
+      "name": "Minimize the admission of containers wishing to share the host IPC namespace",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0277",
+      "name": "Ensure that the API Server only makes use of Strong Cryptographic Ciphers",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0278",
+      "name": "Minimize access to create persistent volumes",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0279",
+      "name": "Minimize access to the proxy sub-resource of nodes",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0280",
+      "name": "Minimize access to the approval sub-resource of certificatesigningrequests objects",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0281",
+      "name": "Minimize access to webhook configuration objects",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0282",
+      "name": "Minimize access to the service account token creation",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0283",
+      "name": "Ensure that the API Server --DenyServiceExternalIPs is set",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0284",
+      "name": "Ensure that the Kubelet is configured to limit pod PIDS",
+      "severity": "Low"
+    },
+    {
+      "id": "C-0285",
+      "name": "Cluster Access Manager API to streamline and enhance the management of access controls within EKS clusters",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0286",
+      "name": "Client certificate authentication should not be used for users",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0287",
+      "name": "Service account token authentication should not be used for users",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0288",
+      "name": "Bootstrap token authentication should not be used for users",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0289",
+      "name": "Configure Image Provenance using ImagePolicyWebhook admission controller",
+      "severity": "High"
+    },
+    {
+      "id": "C-0290",
+      "name": "Ensure that the --service-account-extend-token-expiration parameter is set to false",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0291",
+      "name": "Ensure that the kube-proxy metrics service is bound to localhost",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0292",
+      "name": "Nginx Ingress Controller End of Life",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0293",
+      "name": "Service with no workload",
+      "severity": "Low"
+    },
+    {
+      "id": "C-0294",
+      "name": "Deprecated serviceAccount field",
+      "severity": "Low"
+    },
+    {
+      "id": "C-0295",
+      "name": "Duplicate environment variable",
+      "severity": "Low"
+    },
+    {
+      "id": "C-0296",
+      "name": "Mismatching selector",
+      "severity": "Low"
+    },
+    {
+      "id": "C-0297",
+      "name": "Agent Sandbox hardened runtime class",
+      "severity": "High"
+    },
+    {
+      "id": "C-0298",
+      "name": "Dangling Ingress backend",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0299",
+      "name": "Dangling NetworkPolicy",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0300",
+      "name": "Dangling HPA target",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0301",
+      "name": "Agent Sandbox egress policy enforcement",
+      "severity": "High"
+    },
+    {
+      "id": "C-0302",
+      "name": "Dangling Gateway API backend",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0303",
+      "name": "Agent Sandbox resource ceilings",
+      "severity": "High"
+    },
+    {
+      "id": "C-0304",
+      "name": "Agent Sandbox image provenance",
+      "severity": "High"
+    },
+    {
+      "id": "C-0305",
+      "name": "No rolling update strategy",
+      "severity": "Low"
+    },
+    {
+      "id": "C-0306",
+      "name": "Images not pinned to digest",
+      "severity": "Low"
+    },
+    {
+      "id": "C-0307",
+      "name": "Non-existent service account",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0308",
+      "name": "Minimize user access to GCP Artifact Registry",
+      "severity": "Medium"
+    },
+    {
+      "id": "C-0309",
+      "name": "Agent Sandbox service account token isolation",
+      "severity": "High"
+    },
+    {
+      "id": "C-0311",
+      "name": "Agent Sandbox container resource limits",
+      "severity": "High"
+    },
+    {
+      "id": "C-0312",
+      "name": "Agent runtime image digest pinning",
+      "severity": "High"
+    },
+    {
+      "id": "C-0313",
+      "name": "Agent runtime image registries",
+      "severity": "High"
+    },
+    {
+      "id": "C-0314",
+      "name": "Agent Sandbox managed network policy",
+      "severity": "High"
+    },
+    {
+      "id": "C-0315",
+      "name": "Agent Sandbox strict egress policy",
+      "severity": "High"
+    },
+    {
+      "id": "C-0316",
+      "name": "Agent Sandbox claim override restrictions",
+      "severity": "High"
+    },
+    {
+      "id": "C-0317",
+      "name": "Agent Substrate Worker Pod resource ceilings",
+      "severity": "High"
+    },
+    {
+      "id": "C-0318",
+      "name": "Ensure that the --seccomp-default parameter is set to true",
+      "severity": "Low"
+    }
+  ]
+}

@@ -22,6 +22,17 @@ CREATE TABLE settings (
     value TEXT NOT NULL
 );
 
+-- Custom compliance frameworks. name_key is the name in lower case: a name is unique in any case.
+CREATE TABLE frameworks (
+    name_key    TEXT PRIMARY KEY,
+    name        TEXT NOT NULL,
+    description TEXT NOT NULL,
+    -- A JSON array of control IDs.
+    control_ids TEXT NOT NULL,
+    created_at  BIGINT NOT NULL,
+    updated_at  BIGINT NOT NULL
+);
+
 CREATE TABLE objects (
     cluster_id       TEXT NOT NULL,
     api_group        TEXT NOT NULL,

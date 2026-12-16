@@ -238,6 +238,9 @@ paths:
       tags: [compliance]
       operationId: listFrameworks
       summary: The bundled Kubescape frameworks and the custom ones made in the hub.
+      description: >-
+        The hub bundles the compliance frameworks of the regolibrary release it was built with; see `listControls`.
+        A custom framework hides a bundled one of the same name, which a later release may bring.
       responses:
         "200":
           description: Frameworks ordered by name.
@@ -809,7 +812,7 @@ components:
       name: framework
       in: path
       required: true
-      description: Framework name. Bundled names match in any case, as in Kubescape.
+      description: Framework name, matched in any case, as Kubescape matches bundled names.
       schema:
         $ref: "#/components/schemas/FrameworkName"
 
@@ -1090,7 +1093,7 @@ components:
           type: array
           items:
             type: object
-            required: [name, score]
+            required: [name, custom, score]
             properties:
               name:
                 $ref: "#/components/schemas/FrameworkName"
