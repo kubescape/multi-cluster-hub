@@ -72,12 +72,14 @@ func postgresOptions(t *testing.T) postgres.Options {
 	return opts
 }
 
-func newPostgres(t *testing.T) func(t *testing.T) *sqlstore.DB {
+// NewPostgresDatabase creates an empty database on the server of postgres.json
+// and returns its settings. The end of the test drops it.
+func NewPostgresDatabase(t *testing.T) postgres.Options {
 	t.Helper()
 	opts := postgresOptions(t)
 	server, err := postgres.Open(t.Context(), opts)
 	if err != nil {
-		t.Fatalf("These tests need the Postgres server of postgres.json; the README shows how to start one. %v", err)
+		t.Fatalf("These tests need the Postgres server of postgres.json; TESTING.md shows how to start one. %v", err)
 	}
 	t.Cleanup(func() { server.Close() })
 	name := "hub_test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
@@ -91,6 +93,12 @@ func newPostgres(t *testing.T) func(t *testing.T) *sqlstore.DB {
 		}
 	})
 	opts.Database = name
+	return opts
+}
+
+func newPostgres(t *testing.T) func(t *testing.T) *sqlstore.DB {
+	t.Helper()
+	opts := NewPostgresDatabase(t)
 	return func(t *testing.T) *sqlstore.DB {
 		t.Helper()
 		db, err := postgres.Open(t.Context(), opts)

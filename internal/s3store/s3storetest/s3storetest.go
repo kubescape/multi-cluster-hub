@@ -48,7 +48,7 @@ func NewBucket(t *testing.T) Bucket {
 		}),
 	})
 	if _, err := client.CreateBucket(t.Context(), &s3.CreateBucketInput{Bucket: &bucket.Name}); err != nil {
-		t.Fatalf("These tests need an S3-compatible store at %s; the README shows how to start one. Create bucket: %v", bucket.Endpoint, err)
+		t.Fatalf("These tests need an S3-compatible store at %s; TESTING.md shows how to start one. Create bucket: %v", bucket.Endpoint, err)
 	}
 	t.Cleanup(func() { remove(t, client, bucket.Name) })
 	return bucket

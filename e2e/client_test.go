@@ -53,7 +53,7 @@ type localHub struct {
 	credentials *sqlstore.CredentialStore
 }
 
-var database = flag.String("database", "sqlite", "database of the hub in this process: sqlite, or postgres on the server of internal/sqlstore/sqlstoretest/postgres.json")
+var database = flag.String("database", "sqlite", "database of the test hubs: sqlite, or postgres on the server of internal/sqlstore/sqlstoretest/postgres.json")
 
 func localHubDatabase(t *testing.T) sqlstoretest.Kind {
 	t.Helper()

@@ -22,7 +22,9 @@ import (
 	"github.com/kubescape/multi-cluster-hub/internal/s3store"
 	"github.com/kubescape/multi-cluster-hub/internal/s3store/s3storetest"
 	"github.com/kubescape/multi-cluster-hub/internal/sqlstore"
+	"github.com/kubescape/multi-cluster-hub/internal/sqlstore/postgres"
 	"github.com/kubescape/multi-cluster-hub/internal/sqlstore/sqlite"
+	"github.com/kubescape/multi-cluster-hub/internal/sqlstore/sqlstoretest"
 	storageutils "github.com/kubescape/storage/pkg/utils"
 )
 
@@ -167,16 +169,17 @@ type hubProcess struct {
 	binary           string
 	configPath       string
 	secretConfigPath string
-	databasePath     string
 	bucket           s3storetest.Bucket
 	output           *os.File
 	cmd              *exec.Cmd
+	// openDatabase opens the hub's database, also while the hub runs.
+	openDatabase func(t *testing.T) (*sqlstore.DB, error)
 }
 
 // index reads and writes the database of the hub, also while the hub runs.
 func (h *hubProcess) index(t *testing.T) *sqlstore.Index {
 	t.Helper()
-	db, err := sqlite.Open(h.databasePath)
+	db, err := h.openDatabase(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +234,6 @@ func startHub(t *testing.T, syncLog string) *hubProcess {
 		binary:           filepath.Join(dir, "multi-cluster-hub"),
 		configPath:       filepath.Join(dir, "config.json"),
 		secretConfigPath: filepath.Join(dir, "secret-config.json"),
-		databasePath:     filepath.Join(dir, "hub.db"),
 	}
 	if out, err := exec.Command("go", "build", "-o", hub.binary, "../cmd/multi-cluster-hub").CombinedOutput(); err != nil {
 		t.Fatalf("cannot build the hub: %v\n%s", err, out)
@@ -250,10 +252,22 @@ func startHub(t *testing.T, syncLog string) *hubProcess {
 	settings := map[string]any{
 		"listenAddress":   address,
 		"externalAddress": hub.url,
-		"databasePath":    hub.databasePath,
 		"objectStore":     map[string]string{"endpoint": bucket.Endpoint, "region": bucket.Region, "bucket": bucket.Name},
 		"logLevel":        "info",
 		"loggerName":      "zap",
+	}
+	secrets := map[string]any{
+		"objectStore": map[string]string{"accessKey": bucket.AccessKey, "secretKey": bucket.SecretKey},
+	}
+	if localHubDatabase(t).Name == sqlstoretest.Postgres.Name {
+		pg := sqlstoretest.NewPostgresDatabase(t)
+		settings["postgres"] = map[string]any{"host": pg.Host, "port": pg.Port, "database": pg.Database, "user": pg.User, "sslMode": pg.SSLMode}
+		secrets["postgres"] = map[string]string{"password": pg.Password}
+		hub.openDatabase = func(t *testing.T) (*sqlstore.DB, error) { return postgres.Open(t.Context(), pg) }
+	} else {
+		databasePath := filepath.Join(dir, "hub.db")
+		settings["databasePath"] = databasePath
+		hub.openDatabase = func(*testing.T) (*sqlstore.DB, error) { return sqlite.Open(databasePath) }
 	}
 	if syncLog != "" {
 		if settings["syncDebugLogPath"], err = filepath.Abs(syncLog); err != nil {
@@ -261,15 +275,14 @@ func startHub(t *testing.T, syncLog string) *hubProcess {
 		}
 	}
 	writeJSON(t, hub.configPath, settings)
-	writeJSON(t, hub.secretConfigPath, map[string]any{
-		"objectStore": map[string]string{"accessKey": bucket.AccessKey, "secretKey": bucket.SecretKey},
-	})
+	writeJSON(t, hub.secretConfigPath, secrets)
 	outputPath := filepath.Join(dir, "hub.log")
 	if hub.output, err = os.Create(outputPath); err != nil {
 		t.Fatal(err)
 	}
 
 	hub.start(t)
+	t.Logf("the hub runs at %s on %s", hub.url, localHubDatabase(t).Name)
 	t.Cleanup(func() {
 		hub.stop()
 		hub.output.Close()
