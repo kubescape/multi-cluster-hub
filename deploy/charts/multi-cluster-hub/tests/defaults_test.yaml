@@ -1,0 +1,177 @@
+suite: default install (SQLite and the bundled SeaweedFS)
+release:
+  name: hub
+  namespace: hub
+tests:
+  - it: runs one hub with Recreate, so two processes never share the SQLite file
+    template: deployment.yaml
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 1
+      - equal:
+          path: spec.strategy.type
+          value: Recreate
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/kubescape/multi-cluster-hub:0.1.0
+
+  - it: refuses more than one replica with SQLite
+    template: deployment.yaml
+    set:
+      replicaCount: 2
+    asserts:
+      - failedTemplate:
+          errorMessage: "replicaCount: SQLite allows exactly one hub replica"
+
+  - it: mounts the plain config and the secret config from separate objects, where the hub looks
+    template: deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content: {name: config, mountPath: /etc/config, readOnly: true}
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content: {name: secret-config, mountPath: /etc/secret-config, readOnly: true}
+      - contains:
+          path: spec.template.spec.volumes
+          content: {name: config, configMap: {name: hub-multi-cluster-hub-config}}
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: secret-config
+            secret:
+              secretName: hub-multi-cluster-hub-secret
+              items: [{key: config.json, path: config.json}]
+      - contains:
+          path: spec.template.spec.volumes
+          content: {name: data, persistentVolumeClaim: {claimName: hub-multi-cluster-hub-data}}
+
+  - it: points the plain config at SQLite on the volume and at the bundled store
+    template: configmap.yaml
+    asserts:
+      - matchRegex:
+          path: data["config.json"]
+          pattern: '"databasePath": "/data/hub.db"'
+      - matchRegex:
+          path: data["config.json"]
+          pattern: '"endpoint": "http://hub-multi-cluster-hub-seaweedfs:8333"'
+      - matchRegex:
+          path: data["config.json"]
+          pattern: '"bucket": "kubescape-hub"'
+      - matchRegex:
+          path: data["config.json"]
+          pattern: '"listenAddress": ":8080"'
+      - notMatchRegex:
+          path: data["config.json"]
+          pattern: '(?i)secretKey|accessKey|initialHubToken|"token"'
+
+  - it: runs the hub as non-root with a read-only root filesystem
+    template: deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext.runAsNonRoot
+          value: true
+      - equal:
+          path: spec.template.spec.containers[0].securityContext
+          value: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: false
+
+  - it: makes the hub wait for its bucket without creating it
+    template: deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: wait-for-bucket
+      - matchRegex:
+          path: spec.template.spec.initContainers[0].command[2]
+          pattern: 'until \[ "\$\(s3 -I\)" = 200 \]'
+      - notMatchRegex:
+          path: spec.template.spec.initContainers[0].command[2]
+          pattern: 'PUT'
+
+  - it: creates the bucket in a Job of the release, not a hook
+    template: bucket-job.yaml
+    asserts:
+      - isKind:
+          of: Job
+      - notExists:
+          path: metadata.annotations
+      - matchRegex:
+          path: metadata.name
+          pattern: ^hub-multi-cluster-hub-bucket-\d+$
+      - matchRegex:
+          path: spec.template.spec.containers[0].command[2]
+          pattern: 's3 -X PUT'
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: BUCKET_URL, value: http://hub-multi-cluster-hub-seaweedfs:8333/kubescape-hub}
+
+  - it: closes the bundled store to all but the generated keys, and exposes only S3
+    template: seaweedfs.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: AWS_ACCESS_KEY_ID
+            valueFrom: {secretKeyRef: {name: hub-multi-cluster-hub-secret, key: accessKey}}
+        documentIndex: 0
+      - equal:
+          path: spec.ports
+          value: [{name: s3, port: 8333, targetPort: s3}]
+        documentIndex: 1
+
+  - it: keeps the SQLite file and the store on their own volume claims
+    template: pvc.yaml
+    asserts:
+      - hasDocuments:
+          count: 2
+      - equal:
+          path: metadata.name
+          value: hub-multi-cluster-hub-data
+        documentIndex: 0
+      - equal:
+          path: metadata.name
+          value: hub-multi-cluster-hub-seaweedfs-data
+        documentIndex: 1
+
+  - it: mounts and uses an existing Secret everywhere
+    set:
+      existingSecret: my-hub-secret
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes[1].secret.secretName
+          value: my-hub-secret
+        template: deployment.yaml
+      - equal:
+          path: spec.template.spec.initContainers[0].env[0].valueFrom.secretKeyRef.name
+          value: my-hub-secret
+        template: deployment.yaml
+      - equal:
+          path: spec.template.spec.containers[0].env[0].valueFrom.secretKeyRef.name
+          value: my-hub-secret
+        template: seaweedfs.yaml
+        documentIndex: 0
+      - equal:
+          path: spec.template.spec.containers[0].env[0].valueFrom.secretKeyRef.name
+          value: my-hub-secret
+        template: bucket-job.yaml
+
+  - it: renders no ingress by default
+    template: ingress.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: takes image.repository and image.tag
+    template: deployment.yaml
+    set:
+      image:
+        repository: ghcr.io/example/hub
+        tag: sha-0123456789ab
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/example/hub:sha-0123456789ab

@@ -1,0 +1,108 @@
+{{- if ne (int .Values.replicaCount) 1 }}
+{{- fail "replicaCount: SQLite allows exactly one hub replica" }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "hub.fullname" . }}
+  labels:
+    {{- include "hub.labels" . | nindent 4 }}
+    app.kubernetes.io/component: hub
+spec:
+  replicas: {{ .Values.replicaCount }}
+  # The SQLite volume is ReadWriteOnce, and two hub processes must never share the file.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "hub.selectorLabels" (dict "root" . "component" "hub") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "hub.selectorLabels" (dict "root" . "component" "hub") | nindent 8 }}
+      annotations:
+        checksum/config: {{ include "hub.config" . | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # The hub exits at start without its bucket. This waits for the bucket Job; it creates nothing.
+        - name: wait-for-bucket
+          image: {{ include "hub.seaweedfsImage" . }}
+          imagePullPolicy: {{ .Values.seaweedfs.image.pullPolicy }}
+          command:
+            - sh
+            - -c
+            - |
+              {{ include "hub.s3Status" . }}
+              until [ "$(s3 -I)" = 200 ]; do echo "waiting for the bucket $BUCKET_URL"; sleep 2; done
+          env:
+            {{- include "hub.objectStoreEnv" . | nindent 12 }}
+          securityContext:
+            {{- include "hub.restrictedContainer" . | nindent 12 }}
+      containers:
+        - name: hub
+          image: {{ include "hub.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 20
+          volumeMounts:
+            - name: config
+              mountPath: /etc/config
+              readOnly: true
+            - name: secret-config
+              mountPath: /etc/secret-config
+              readOnly: true
+            - name: data
+              mountPath: /data
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            {{- include "hub.restrictedContainer" . | nindent 12 }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "hub.fullname" . }}-config
+        - name: secret-config
+          secret:
+            secretName: {{ include "hub.secretName" . }}
+            items:
+              - key: config.json
+                path: config.json
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ include "hub.fullname" . }}-data
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

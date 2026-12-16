@@ -1,0 +1,68 @@
+{{- if and (not .Values.existingSecret) (ne .Values.hubToken.initial "firstVisitor") }}
+{{- /*
+Sets the first hub token through the hub's API, as a first visitor would, and marks it
+when asked. It does nothing when the hub has a token already, so it is safe on every
+revision. Not a hook, for the same reason as bucket-job.yaml.
+*/}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "hub.fullname" . }}-token-{{ .Release.Revision }}
+  labels:
+    {{- include "hub.labels" . | nindent 4 }}
+    app.kubernetes.io/component: token
+spec:
+  # A retry finds the token set and succeeds, so a failed pod stays as the record of why.
+  backoffLimit: 3
+  activeDeadlineSeconds: 900
+  template:
+    metadata:
+      labels:
+        {{- include "hub.selectorLabels" (dict "root" . "component" "token") | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: set-token
+          # Any image with sh and curl does. This one is on the node already.
+          image: {{ include "hub.seaweedfsImage" . }}
+          imagePullPolicy: {{ .Values.seaweedfs.image.pullPolicy }}
+          # The token goes to curl on stdin, so it stays out of argv.
+          # 204: set. 401: someone set a token between the GET and the PUT.
+          command:
+            - sh
+            - -c
+            - |
+              url="$HUB_URL/api/v1/token"
+              until status="$(curl -s -o /dev/null -w '%{http_code}' "$url")" && [ "$status" = 200 ]; do
+                echo "waiting for the hub at $HUB_URL"; sleep 2
+              done
+              case "$(curl -s "$url")" in
+                *'"set":true'*) echo "the hub has a token already"; exit 0 ;;
+              esac
+              status="$(printf 'data = {"token":"%s","mustChange":%s}\n' "$HUB_TOKEN" "$MUST_CHANGE" |
+                curl -s -o /dev/null -w '%{http_code}' -K - -X PUT -H 'Content-Type: application/json' "$url")"
+              case "$status" in
+                204) echo "set the first hub token, mustChange=$MUST_CHANGE"; exit 0 ;;
+                401) echo "ERROR: the hub got a token from someone else before this Job set it"; exit 1 ;;
+              esac
+              echo "ERROR: the hub answered '$status'"; exit 1
+          env:
+            - name: HUB_URL
+              value: {{ printf "http://%s:%v" (include "hub.fullname" .) .Values.service.port | quote }}
+            - name: HUB_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "hub.secretName" . }}
+                  key: initialHubToken
+            - name: MUST_CHANGE
+              value: {{ or (eq .Values.hubToken.initial "generate") .Values.hubToken.mustChange | quote }}
+          securityContext:
+            {{- include "hub.restrictedContainer" . | nindent 12 }}
+{{- end }}

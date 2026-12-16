@@ -1,0 +1,84 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "hub.seaweedfsName" . }}
+  labels:
+    {{- include "hub.labels" . | nindent 4 }}
+    app.kubernetes.io/component: seaweedfs
+spec:
+  replicas: 1
+  # The volume is ReadWriteOnce.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "hub.selectorLabels" (dict "root" . "component" "seaweedfs") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "hub.selectorLabels" (dict "root" . "component" "seaweedfs") | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        # The image's own seaweed user.
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: seaweedfs
+          image: {{ include "hub.seaweedfsImage" . }}
+          imagePullPolicy: {{ .Values.seaweedfs.image.pullPolicy }}
+          # One process with master, volume, filer and S3 on /data. Only S3 leaves the pod.
+          args: [server, -s3]
+          env:
+            # With these, the S3 API serves only this identity.
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "hub.secretName" . }}
+                  key: accessKey
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "hub.secretName" . }}
+                  key: secretKey
+          ports:
+            - name: s3
+              containerPort: 8333
+          readinessProbe:
+            tcpSocket:
+              port: s3
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+          {{- with .Values.seaweedfs.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            {{- include "hub.restrictedContainer" . | nindent 12 }}
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ include "hub.fullname" . }}-seaweedfs-data
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "hub.seaweedfsName" . }}
+  labels:
+    {{- include "hub.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "hub.selectorLabels" (dict "root" . "component" "seaweedfs") | nindent 4 }}
+  ports:
+    - name: s3
+      port: 8333
+      targetPort: s3

@@ -1,0 +1,28 @@
+The Kubescape multi-cluster hub is installed in the namespace {{ .Release.Namespace }}.
+
+{{- $address := include "hub.externalAddress" . }}
+{{- if $address }}
+
+Open {{ $address }}/ in a browser.
+{{- else }}
+
+No external address is set. Member clusters need it to reach the hub.
+Set config.externalAddress or an ingress host, or set it on the hub's Settings page.
+To open the UI from this machine:
+  kubectl port-forward -n {{ .Release.Namespace }} service/{{ include "hub.fullname" . }} {{ .Values.service.port }}
+  then open http://localhost:{{ .Values.service.port }}/
+{{- end }}
+
+{{- if .Values.existingSecret }}
+
+The hub's secret config comes from the Secret {{ .Values.existingSecret }}.
+The hub has no token until the first visitor of the UI sets it: do so before the hub is reachable by others.
+{{- else if eq .Values.hubToken.initial "generate" }}
+
+Sign in with the generated hub token. The hub asks you to change it at the first sign-in:
+  kubectl get secret -n {{ .Release.Namespace }} {{ include "hub.secretName" . }} -o jsonpath='{.data.initialHubToken}' | base64 -d; echo
+It works only until it is changed, or if the hub already had a token.
+{{- else if eq .Values.hubToken.initial "firstVisitor" }}
+
+The hub has no token yet. The first visitor of the UI sets it: do so before the hub is reachable by others.
+{{- end }}

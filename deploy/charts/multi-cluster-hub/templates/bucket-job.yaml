@@ -1,0 +1,50 @@
+{{- /*
+Not a hook: Helm runs post-install hooks only after the release is ready with --wait,
+and the hub is not ready before its bucket exists. The name holds the revision, so an
+upgrade replaces the finished Job of the last revision.
+*/}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "hub.fullname" . }}-bucket-{{ .Release.Revision }}
+  labels:
+    {{- include "hub.labels" . | nindent 4 }}
+    app.kubernetes.io/component: bucket
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 900
+  template:
+    metadata:
+      labels:
+        {{- include "hub.selectorLabels" (dict "root" . "component" "bucket") | nindent 8 }}
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: create-bucket
+          image: {{ include "hub.seaweedfsImage" . }}
+          imagePullPolicy: {{ .Values.seaweedfs.image.pullPolicy }}
+          # 200: created. 409: it exists already.
+          command:
+            - sh
+            - -c
+            - |
+              {{ include "hub.s3Status" . }}
+              while :; do
+                status="$(s3 -X PUT)"
+                case "$status" in
+                  200) echo "created the bucket $BUCKET_URL"; exit 0 ;;
+                  409) echo "the bucket $BUCKET_URL exists"; exit 0 ;;
+                esac
+                echo "the store answered '$status', trying again"; sleep 2
+              done
+          env:
+            {{- include "hub.objectStoreEnv" . | nindent 12 }}
+          securityContext:
+            {{- include "hub.restrictedContainer" . | nindent 12 }}

@@ -1,0 +1,93 @@
+# Values of the Kubescape multi-cluster hub chart.
+
+image:
+  # The staging and promote workflows set repository and tag in deploy/*/values.yaml.
+  # An empty value there falls back to the default here.
+  repository: ghcr.io/kubescape/multi-cluster-hub
+  # Empty means the chart's appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+# SQLite allows exactly one hub process, so the chart refuses any other count.
+replicaCount: 1
+
+# The hub's plain config file. The chart sets listenAddress, databasePath and objectStore itself.
+config:
+  # The address member clusters and people reach the hub at, such as https://hub.example.com.
+  # Empty: derived from the ingress when it has a host, else set later on the Settings page.
+  externalAddress: ""
+  reconcileInterval: 1h
+  # Opens /metrics without the hub token.
+  metricsWithoutToken: false
+  logLevel: info
+  loggerName: zap
+
+# The first hub token. The hub uses it only while its database has no token yet.
+hubToken:
+  # A Job of the release sets the first token through the hub's API (PUT /api/v1/token),
+  # only while the hub has none.
+  # generate: the chart makes a random token. It must be changed at the first sign-in.
+  #   Read it with the command that the install prints.
+  # value: the token in hubToken.value, 16 to 128 characters.
+  # firstVisitor: no token. The first visitor of the UI sets it, so do not expose the hub before that.
+  initial: generate
+  value: ""
+  # With initial=value: the first user must change the token.
+  mustChange: false
+
+# The name of a Secret to use instead of the one the chart makes. It must hold:
+#   config.json: the hub's secret config (see configuration/secret-config.json),
+#     with the object store keys;
+#   accessKey and secretKey: the same object store keys, for the bundled SeaweedFS.
+# hubToken is then ignored: the first visitor of the UI sets the token.
+existingSecret: ""
+
+# The volume of the SQLite database.
+persistence:
+  size: 1Gi
+  # Empty: the cluster's default storage class.
+  storageClass: ""
+
+objectStore:
+  bucket: kubescape-hub
+  region: us-east-1
+
+# The bundled SeaweedFS store. A Job of the release creates the bucket in it.
+seaweedfs:
+  image:
+    repository: docker.io/chrislusf/seaweedfs
+    tag: "4.57"
+    pullPolicy: IfNotPresent
+  persistence:
+    size: 10Gi
+    storageClass: ""
+  resources: {}
+
+service:
+  type: ClusterIP
+  port: 8080
+
+# One host serves people (UI, API) and member clusters (service discovery, sync websocket).
+ingress:
+  enabled: false
+  className: ""
+  host: ""
+  # A path such as /ks-multi-hub to publish the hub under. The controller must strip it
+  # (an annotation or a middleware, see the README) and redirect /ks-multi-hub to /ks-multi-hub/.
+  # The chart then also routes /api/v3/servicediscovery at the host root to the hub,
+  # because member clusters cannot use a path in the hub address yet.
+  pathPrefix: ""
+  tls:
+    # A TLS secret for the host. It makes the derived external address https.
+    secretName: ""
+  # Controller settings, such as the prefix stripping, or a long read timeout for the
+  # sync websocket on ingress-nginx: nginx.ingress.kubernetes.io/proxy-read-timeout: "3600".
+  # Member clusters ping every 50 seconds, so a timeout of at least 60 seconds is enough.
+  annotations: {}
+
+resources: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}

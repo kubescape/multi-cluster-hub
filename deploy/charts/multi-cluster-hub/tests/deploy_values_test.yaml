@@ -1,0 +1,34 @@
+suite: the values files of staging and PROD
+release:
+  name: hub
+  namespace: hub
+templates:
+  - deployment.yaml
+tests:
+  - it: renders with the staging values, the workflow's keys still empty
+    values:
+      - ../../../staging/values.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/kubescape/multi-cluster-hub:0.1.0
+
+  - it: renders with the PROD values, the workflow's keys still empty
+    values:
+      - ../../../prod/values.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/kubescape/multi-cluster-hub:0.1.0
+
+  - it: takes the image the workflows write into those keys
+    values:
+      - ../../../staging/values.yaml
+    set:
+      image:
+        repository: ghcr.io/kubescape/multi-cluster-hub
+        tag: sha-0123456789ab
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/kubescape/multi-cluster-hub:sha-0123456789ab

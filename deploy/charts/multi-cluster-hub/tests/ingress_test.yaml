@@ -1,0 +1,140 @@
+suite: the ingress for people and member clusters
+release:
+  name: hub
+  namespace: hub
+tests:
+  - it: serves the whole host root with one rule, so UI, API, discovery and websocket share it
+    template: ingress.yaml
+    set:
+      ingress:
+        enabled: true
+        className: traefik
+        host: hub.example.com
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: spec.ingressClassName
+          value: traefik
+      - equal:
+          path: spec.rules
+          value:
+            - host: hub.example.com
+              http:
+                paths:
+                  - path: /
+                    pathType: Prefix
+                    backend: {service: {name: hub-multi-cluster-hub, port: {name: http}}}
+      - notExists:
+          path: spec.tls
+
+  - it: derives the external address from the host, https with TLS
+    template: configmap.yaml
+    set:
+      ingress:
+        enabled: true
+        host: hub.example.com
+        tls:
+          secretName: hub-tls
+    asserts:
+      - matchRegex:
+          path: data["config.json"]
+          pattern: '"externalAddress": "https://hub.example.com"'
+
+  - it: derives an http address without TLS
+    template: configmap.yaml
+    set:
+      ingress:
+        enabled: true
+        host: hub.example.com
+    asserts:
+      - matchRegex:
+          path: data["config.json"]
+          pattern: '"externalAddress": "http://hub.example.com"'
+
+  - it: prefers the configured external address
+    template: configmap.yaml
+    set:
+      config:
+        externalAddress: https://other.example.com
+      ingress:
+        enabled: true
+        host: hub.example.com
+    asserts:
+      - matchRegex:
+          path: data["config.json"]
+          pattern: '"externalAddress": "https://other.example.com"'
+
+  - it: puts TLS on the host
+    template: ingress.yaml
+    set:
+      ingress:
+        enabled: true
+        host: hub.example.com
+        tls:
+          secretName: hub-tls
+    asserts:
+      - equal:
+          path: spec.tls
+          value: [{secretName: hub-tls, hosts: [hub.example.com]}]
+
+  - it: under a path prefix, also routes service discovery at the host root, without the prefix annotations
+    template: ingress.yaml
+    set:
+      ingress:
+        enabled: true
+        host: x.y.z
+        pathPrefix: /ks-multi-hub
+        annotations:
+          traefik.ingress.kubernetes.io/router.middlewares: hub-strip@kubernetescrd
+    asserts:
+      - hasDocuments:
+          count: 2
+      - equal:
+          path: spec.rules[0].http.paths[0].path
+          value: /ks-multi-hub
+        documentIndex: 0
+      - equal:
+          path: metadata.annotations
+          value:
+            traefik.ingress.kubernetes.io/router.middlewares: hub-strip@kubernetescrd
+        documentIndex: 0
+      - equal:
+          path: metadata.name
+          value: hub-multi-cluster-hub-servicediscovery
+        documentIndex: 1
+      - equal:
+          path: spec.rules[0].http.paths[0]
+          value:
+            path: /api/v3/servicediscovery
+            pathType: Exact
+            backend: {service: {name: hub-multi-cluster-hub, port: {name: http}}}
+        documentIndex: 1
+      - notExists:
+          path: metadata.annotations
+        documentIndex: 1
+
+  - it: puts the prefix in the external address
+    template: configmap.yaml
+    set:
+      ingress:
+        enabled: true
+        host: x.y.z
+        pathPrefix: /ks-multi-hub
+        tls:
+          secretName: hub-tls
+    asserts:
+      - matchRegex:
+          path: data["config.json"]
+          pattern: '"externalAddress": "https://x.y.z/ks-multi-hub"'
+
+  - it: refuses a prefix with a trailing slash
+    template: ingress.yaml
+    set:
+      ingress:
+        enabled: true
+        host: x.y.z
+        pathPrefix: /ks-multi-hub/
+    asserts:
+      - failedTemplate:
+          errorMessage: "ingress.pathPrefix: a path such as /ks-multi-hub, without a trailing slash"
