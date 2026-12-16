@@ -121,7 +121,7 @@ func main() {
 	}
 	logger.L().Info("hub started", helpers.String("address", listener.Addr().String()))
 	hubToken := sqlstore.NewHubToken(db)
-	if set, err := hubToken.IsSet(ctx); err != nil {
+	if set, _, err := hubToken.Status(ctx); err != nil {
 		logger.L().Fatal("read the hub token", helpers.Error(err))
 	} else if !set {
 		logger.L().Warning("the hub has no token yet: the first visitor of the UI sets it")

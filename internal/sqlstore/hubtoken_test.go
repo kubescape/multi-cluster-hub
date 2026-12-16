@@ -24,41 +24,64 @@ func TestHubToken(t *testing.T) {
 	tokens := NewHubToken(db)
 	accepts := func(token string) bool {
 		t.Helper()
-		err := tokens.Verify(ctx, token)
+		_, err := tokens.Verify(ctx, token)
 		if err != nil && !errors.Is(err, hub.ErrUnauthorized) {
 			t.Fatal(err)
 		}
 		return err == nil
 	}
+	status := func() (bool, bool) {
+		t.Helper()
+		set, mustChange, err := tokens.Status(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return set, mustChange
+	}
 
-	if set, err := tokens.IsSet(ctx); err != nil || set {
-		t.Errorf("a new hub: IsSet() = %v, %v; want false", set, err)
+	if set, mustChange := status(); set || mustChange {
+		t.Errorf("a new hub: Status() = %v, %v; want false, false", set, mustChange)
 	}
 	if accepts(first) || accepts("") {
 		t.Error("a hub without a token accepted a token")
 	}
-	if err := tokens.Replace(ctx, first); !errors.Is(err, hub.ErrNotFound) {
+	if err := tokens.Replace(ctx, first, false); !errors.Is(err, hub.ErrNotFound) {
 		t.Errorf("Replace() without a token: error = %v, want ErrNotFound", err)
 	}
 
-	if err := tokens.SetFirst(ctx, first); err != nil {
+	if err := tokens.SetFirst(ctx, first, true); err != nil {
 		t.Fatal(err)
 	}
-	if set, err := tokens.IsSet(ctx); err != nil || !set {
-		t.Errorf("after SetFirst: IsSet() = %v, %v; want true", set, err)
+	if set, mustChange := status(); !set || !mustChange {
+		t.Errorf("after SetFirst with the mark: Status() = %v, %v; want true, true", set, mustChange)
 	}
-	if err := tokens.SetFirst(ctx, second); !errors.Is(err, hub.ErrAlreadyExists) {
+	if mustChange, err := tokens.Verify(ctx, first); err != nil || !mustChange {
+		t.Errorf("Verify() of a marked token = %v, %v; want true, nil", mustChange, err)
+	}
+	if err := tokens.SetFirst(ctx, second, false); !errors.Is(err, hub.ErrAlreadyExists) {
 		t.Errorf("a second SetFirst: error = %v, want ErrAlreadyExists", err)
+	}
+	if set, mustChange := status(); !set || !mustChange {
+		t.Errorf("a refused SetFirst changed the mark: Status() = %v, %v", set, mustChange)
 	}
 	if !accepts(first) || accepts(second) || accepts("") {
 		t.Error("after SetFirst the hub must accept the first token only")
 	}
 
-	if err := tokens.Replace(ctx, second); err != nil {
+	if err := tokens.Replace(ctx, second, false); err != nil {
 		t.Fatal(err)
 	}
 	if accepts(first) || !accepts(second) {
 		t.Error("after Replace the hub must accept the second token only")
+	}
+	if _, mustChange := status(); mustChange {
+		t.Error("Replace() without the mark kept the mark")
+	}
+	if err := tokens.Replace(ctx, second, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, mustChange := status(); !mustChange {
+		t.Error("Replace() with the mark did not set it")
 	}
 
 	// Another hub process on the same database knows the token, and the table holds no token.
@@ -67,8 +90,8 @@ func TestHubToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { other.Close() })
-	if err := NewHubToken(other).Verify(ctx, second); err != nil {
-		t.Errorf("another process: Verify() = %v, want nil", err)
+	if mustChange, err := NewHubToken(other).Verify(ctx, second); err != nil || !mustChange {
+		t.Errorf("another process: Verify() = %v, %v; want true, nil", mustChange, err)
 	}
 	var stored string
 	if err := db.QueryRowContext(ctx, `SELECT value FROM settings WHERE name = ?`, hubTokenSetting).Scan(&stored); err != nil {

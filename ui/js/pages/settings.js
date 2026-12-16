@@ -4,6 +4,7 @@ function renderSettings() {
   $("#settings-saved").classList.add("hidden");
   $("#token-saved").classList.add("hidden");
   $("#token-new").value = "";
+  $("#token-must-change").checked = false;
   showError("#settings-error", "");
   showError("#token-error", "");
   api("GET", "api/v1/settings").then(showSettings).catch(function (err) {
@@ -53,7 +54,13 @@ function wireSettings() {
     $("#token-saved").classList.add("hidden");
     var token = $("#token-new").value.trim();
     if (!token) { $("#token-new").focus(); return; }
-    request("PUT", "api/v1/token", { token: token }).then(function () {
+    var mustChange = $("#token-must-change").checked;
+    request("PUT", "api/v1/token", { token: token, mustChange: mustChange }).then(function () {
+      if (mustChange) {
+        setHubToken("");
+        location.reload();
+        return;
+      }
       setHubToken(token);
       $("#token-saved").classList.remove("hidden");
     }).catch(function (err) {

@@ -143,7 +143,7 @@ func newStores(t *testing.T) stores {
 		t.Fatal(err)
 	}
 	tokens := sqlstore.NewHubToken(db)
-	if err := tokens.SetFirst(t.Context(), testHubToken); err != nil {
+	if err := tokens.SetFirst(t.Context(), testHubToken, false); err != nil {
 		t.Fatal(err)
 	}
 	return stores{

@@ -42,6 +42,8 @@ paths:
                       $ref: "#/components/schemas/Cluster"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/TokenMustChange"
     post:
       tags: [clusters]
       operationId: addCluster
@@ -68,6 +70,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/TokenMustChange"
         "409":
           description: The name is taken, or the hub has no external address yet.
           content:
@@ -106,6 +110,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/TokenMustChange"
         "404":
           $ref: "#/components/responses/NotFound"
     delete:
@@ -128,6 +134,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/TokenMustChange"
         "404":
           $ref: "#/components/responses/NotFound"
 
@@ -157,6 +165,8 @@ paths:
                       $ref: "#/components/schemas/ClusterVulnerabilities"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/TokenMustChange"
 
   /api/v1/vulnerabilities/workloads:
     get:
@@ -191,6 +201,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/TokenMustChange"
 
   /api/v1/compliance:
     get:
@@ -232,6 +244,8 @@ paths:
                       $ref: "#/components/schemas/ClusterCompliance"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/TokenMustChange"
 
   /api/v1/frameworks:
     get:
@@ -256,6 +270,8 @@ paths:
                       $ref: "#/components/schemas/Framework"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/TokenMustChange"
     post:
       tags: [compliance]
       operationId: createFramework
@@ -290,6 +306,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/TokenMustChange"
         "409":
           $ref: "#/components/responses/FrameworkNameTaken"
 
@@ -347,6 +365,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/TokenMustChange"
         "409":
           $ref: "#/components/responses/FrameworkNameTaken"
 
@@ -366,6 +386,8 @@ paths:
                 $ref: "#/components/schemas/Framework"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/TokenMustChange"
         "404":
           $ref: "#/components/responses/NotFound"
     put:
@@ -399,6 +421,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/TokenMustChange"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -414,6 +438,8 @@ paths:
           description: Deleted.
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/TokenMustChange"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -443,6 +469,8 @@ paths:
                       $ref: "#/components/schemas/Control"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/TokenMustChange"
 
   /api/v1/workloads/{name}:
     get:
@@ -475,6 +503,8 @@ paths:
                       $ref: "#/components/schemas/WorkloadInstance"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/TokenMustChange"
         "404":
           $ref: "#/components/responses/NotFound"
 
@@ -504,6 +534,8 @@ paths:
                 $ref: "#/components/schemas/FilterOptions"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/TokenMustChange"
 
   /api/v1/raw/{cluster}/{group}/{version}/{resource}:
     get:
@@ -531,6 +563,8 @@ paths:
                       $ref: "#/components/schemas/ObjectInfo"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/TokenMustChange"
         "404":
           $ref: "#/components/responses/NotFound"
 
@@ -575,6 +609,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/TokenMustChange"
         "404":
           $ref: "#/components/responses/NotFound"
 
@@ -592,6 +628,8 @@ paths:
                 $ref: "#/components/schemas/Settings"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/TokenMustChange"
     put:
       tags: [settings]
       operationId: updateSettings
@@ -617,13 +655,17 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/TokenMustChange"
 
   /api/v1/token:
     get:
       tags: [settings]
       operationId: getTokenStatus
       summary: Whether the hub has a token.
-      description: A hub without a token answers 401 to every protected call until someone sets one.
+      description: |
+        A hub without a token answers 401 to every protected call until someone sets one.
+        A token that must be changed gets 403 on every protected call until it is changed.
       security: []
       responses:
         "200":
@@ -632,10 +674,13 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [set]
+                required: [set, mustChange]
                 properties:
                   set:
                     type: boolean
+                  mustChange:
+                    type: boolean
+                    description: The current token must be changed with `PUT /api/v1/token` before the hub serves data.
     put:
       tags: [settings]
       operationId: setToken
@@ -643,7 +688,8 @@ paths:
       description: |
         A hub without a token takes its first token from any caller, so set it
         before the hub's address is public. After that, the call needs the
-        current token. The hub keeps only a SHA-256 hash and cannot show the token.
+        current token, also when that token must be changed. The hub keeps
+        only a SHA-256 hash and cannot show the token.
       security:
         - {}
         - hubToken: []
@@ -657,6 +703,13 @@ paths:
               properties:
                 token:
                   $ref: "#/components/schemas/HubToken"
+                mustChange:
+                  type: boolean
+                  default: false
+                  description: |
+                    The new token must be changed at its next use, for example a
+                    temporary token handed to someone. A token that must be
+                    changed cannot be replaced by itself.
       responses:
         "204":
           description: The token is set.
@@ -723,6 +776,8 @@ paths:
                 type: string
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/TokenMustChange"
 
   /healthz:
     get:
@@ -825,6 +880,12 @@ components:
             $ref: "#/components/schemas/Error"
     Unauthorized:
       description: The hub token is missing or wrong.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    TokenMustChange:
+      description: The hub token is right but must be changed first with `PUT /api/v1/token`.
       content:
         application/json:
           schema:

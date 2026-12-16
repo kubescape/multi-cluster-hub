@@ -4,12 +4,15 @@ import (
 	"context"
 	"crypto/subtle"
 	"database/sql"
-	"errors"
 
 	"github.com/kubescape/multi-cluster-hub/internal/hub"
 )
 
-const hubTokenSetting = "hubTokenHash"
+const (
+	hubTokenSetting = "hubTokenHash"
+	// The row exists only while the token must be changed.
+	hubTokenMustChangeSetting = "hubTokenMustChange"
+)
 
 // HubToken keeps a SHA-256 hash of the hub token in the settings table, so
 // every hub process on the database knows the same token.
@@ -21,58 +24,100 @@ func NewHubToken(db *sql.DB) *HubToken {
 	return &HubToken{db: db}
 }
 
-// IsSet tells whether the hub has a token.
-func (h *HubToken) IsSet(ctx context.Context) (bool, error) {
-	var found int
-	err := h.db.QueryRowContext(ctx, `SELECT 1 FROM settings WHERE name = ?`, hubTokenSetting).Scan(&found)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+// read returns the hash of the token, "" when there is none, and whether the token must be changed.
+func (h *HubToken) read(ctx context.Context) (hash string, mustChange bool, err error) {
+	rows, err := h.db.QueryContext(ctx, `SELECT name, value FROM settings WHERE name IN (?, ?)`,
+		hubTokenSetting, hubTokenMustChangeSetting)
+	if err != nil {
+		return "", false, err
 	}
-	return err == nil, err
+	defer rows.Close()
+	for rows.Next() {
+		var name, value string
+		if err := rows.Scan(&name, &value); err != nil {
+			return "", false, err
+		}
+		if name == hubTokenSetting {
+			hash = value
+		} else {
+			mustChange = true
+		}
+	}
+	return hash, mustChange && hash != "", rows.Err()
 }
 
-// Verify returns hub.ErrUnauthorized unless token is the hub token. A hub without a token accepts none.
-func (h *HubToken) Verify(ctx context.Context, token string) error {
-	var want string
-	err := h.db.QueryRowContext(ctx, `SELECT value FROM settings WHERE name = ?`, hubTokenSetting).Scan(&want)
-	if errors.Is(err, sql.ErrNoRows) {
-		return hub.ErrUnauthorized
-	}
+// Status tells whether the hub has a token, and whether that token must be changed.
+func (h *HubToken) Status(ctx context.Context) (set, mustChange bool, err error) {
+	hash, mustChange, err := h.read(ctx)
+	return hash != "", mustChange, err
+}
+
+// Verify returns hub.ErrUnauthorized unless token is the hub token, and tells
+// whether the token must be changed. A hub without a token accepts none.
+func (h *HubToken) Verify(ctx context.Context, token string) (mustChange bool, err error) {
+	want, mustChange, err := h.read(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
-	if subtle.ConstantTimeCompare([]byte(want), []byte(hashAccessKey(token))) != 1 {
-		return hub.ErrUnauthorized
+	if want == "" || subtle.ConstantTimeCompare([]byte(want), []byte(hashAccessKey(token))) != 1 {
+		return false, hub.ErrUnauthorized
 	}
-	return nil
+	return mustChange, nil
 }
 
 // SetFirst gives a hub without a token its token, or returns hub.ErrAlreadyExists.
-func (h *HubToken) SetFirst(ctx context.Context, token string) error {
-	result, err := h.db.ExecContext(ctx,
-		`INSERT INTO settings (name, value) VALUES (?, ?) ON CONFLICT (name) DO NOTHING`,
-		hubTokenSetting, hashAccessKey(token))
-	if err != nil {
-		return err
-	}
-	if inserted, err := result.RowsAffected(); err != nil {
-		return err
-	} else if inserted == 0 {
-		return hub.ErrAlreadyExists
-	}
-	return nil
+func (h *HubToken) SetFirst(ctx context.Context, token string, mustChange bool) error {
+	return h.inTx(ctx, func(tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx,
+			`INSERT INTO settings (name, value) VALUES (?, ?) ON CONFLICT (name) DO NOTHING`,
+			hubTokenSetting, hashAccessKey(token))
+		if err != nil {
+			return err
+		}
+		if inserted, err := result.RowsAffected(); err != nil {
+			return err
+		} else if inserted == 0 {
+			return hub.ErrAlreadyExists
+		}
+		return setMustChange(ctx, tx, mustChange)
+	})
 }
 
 // Replace puts a new token in place of the current one, or returns hub.ErrNotFound when there is none.
-func (h *HubToken) Replace(ctx context.Context, token string) error {
-	result, err := h.db.ExecContext(ctx, `UPDATE settings SET value = ? WHERE name = ?`, hashAccessKey(token), hubTokenSetting)
+func (h *HubToken) Replace(ctx context.Context, token string, mustChange bool) error {
+	return h.inTx(ctx, func(tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx, `UPDATE settings SET value = ? WHERE name = ?`, hashAccessKey(token), hubTokenSetting)
+		if err != nil {
+			return err
+		}
+		if replaced, err := result.RowsAffected(); err != nil {
+			return err
+		} else if replaced == 0 {
+			return hub.ErrNotFound
+		}
+		return setMustChange(ctx, tx, mustChange)
+	})
+}
+
+func setMustChange(ctx context.Context, tx *sql.Tx, mustChange bool) error {
+	if !mustChange {
+		_, err := tx.ExecContext(ctx, `DELETE FROM settings WHERE name = ?`, hubTokenMustChangeSetting)
+		return err
+	}
+	_, err := tx.ExecContext(ctx,
+		`INSERT INTO settings (name, value) VALUES (?, 'true') ON CONFLICT (name) DO NOTHING`,
+		hubTokenMustChangeSetting)
+	return err
+}
+
+func (h *HubToken) inTx(ctx context.Context, work func(tx *sql.Tx) error) error {
+	tx, err := h.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	if replaced, err := result.RowsAffected(); err != nil {
+	defer tx.Rollback()
+	if err := work(tx); err != nil {
 		return err
-	} else if replaced == 0 {
-		return hub.ErrNotFound
 	}
-	return nil
+	return tx.Commit()
 }

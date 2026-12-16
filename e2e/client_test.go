@@ -99,7 +99,7 @@ func startLocalHubWithPasses(t *testing.T, interval, grace time.Duration, messag
 	workloads := views.NewWorkloads(vulnerabilities, compliance)
 	local := &localHub{ingester: ingester, blobs: blobs, registry: registry, credentials: sqlstore.NewCredentialStore(db)}
 	tokens := sqlstore.NewHubToken(db)
-	if err := tokens.SetFirst(t.Context(), hubToken); err != nil {
+	if err := tokens.SetFirst(t.Context(), hubToken, false); err != nil {
 		t.Fatal(err)
 	}
 	options := syncadapter.Options{PassInterval: interval}

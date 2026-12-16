@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
@@ -14,15 +15,16 @@ import (
 )
 
 // HubToken is the one credential of the UI, the API and /metrics. The first
-// visitor sets it, and the hub keeps only a hash of it.
+// visitor or the secret config sets it, and the hub keeps only a hash of it.
+// A token may carry a mark: it must be changed before the hub serves data.
 type HubToken interface {
-	IsSet(ctx context.Context) (bool, error)
+	Status(ctx context.Context) (set, mustChange bool, err error)
 	// Verify returns hub.ErrUnauthorized unless token is the hub token.
-	Verify(ctx context.Context, token string) error
+	Verify(ctx context.Context, token string) (mustChange bool, err error)
 	// SetFirst gives a hub without a token its token, or returns hub.ErrAlreadyExists.
-	SetFirst(ctx context.Context, token string) error
+	SetFirst(ctx context.Context, token string, mustChange bool) error
 	// Replace puts a new token in place of the current one.
-	Replace(ctx context.Context, token string) error
+	Replace(ctx context.Context, token string, mustChange bool) error
 }
 
 const (
@@ -36,6 +38,14 @@ const (
 // token the hub takes can travel in a header.
 var hubTokenFormat = regexp.MustCompile(`^[A-Za-z0-9._~+/-]+=*$`)
 
+// checkHubToken returns an error unless the hub would take token as its token.
+func checkHubToken(token string) error {
+	if len(token) < minHubTokenLength || len(token) > maxHubTokenLength || !hubTokenFormat.MatchString(token) {
+		return fmt.Errorf("use %d to %d letters, digits and the characters - . _ ~ + /", minHubTokenLength, maxHubTokenLength)
+	}
+	return nil
+}
+
 // bearerToken returns the token of the request, or "".
 func bearerToken(r *http.Request) string {
 	scheme, token, found := strings.Cut(r.Header.Get("Authorization"), " ")
@@ -45,54 +55,62 @@ func bearerToken(r *http.Request) string {
 	return strings.TrimSpace(token)
 }
 
-// hasHubToken reports whether the request carries the hub token. When it does
-// not, it answers the request itself. A hub without a token refuses every request.
-func hasHubToken(w http.ResponseWriter, r *http.Request, tokens HubToken) bool {
+// hasHubToken reports whether the request carries the hub token, and whether
+// that token must be changed. When it does not carry it, it answers the
+// request itself. A hub without a token refuses every request.
+func hasHubToken(w http.ResponseWriter, r *http.Request, tokens HubToken) (ok, mustChange bool) {
 	err := hub.ErrUnauthorized
 	if token := bearerToken(r); token != "" && tokens != nil {
-		err = tokens.Verify(r.Context(), token)
+		mustChange, err = tokens.Verify(r.Context(), token)
 	}
 	if err == nil {
-		return true
+		return true, mustChange
 	}
 	if errors.Is(err, hub.ErrUnauthorized) {
 		w.Header().Set("WWW-Authenticate", "Bearer")
 		writeError(w, http.StatusUnauthorized, "the hub token is missing or wrong")
-		return false
+		return false, false
 	}
 	logger.L().Error("cannot check the hub token", helpers.Error(err))
 	writeError(w, http.StatusInternalServerError, "cannot check the hub token")
-	return false
+	return false, false
 }
 
-// requireHubToken serves only the requests that carry the hub token.
+// requireHubToken serves only the requests that carry the hub token, once
+// that token no longer must be changed.
 func requireHubToken(tokens HubToken, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if hasHubToken(w, r, tokens) {
+		ok, mustChange := hasHubToken(w, r, tokens)
+		if ok && mustChange {
+			writeError(w, http.StatusForbidden, "the hub token must be changed first: PUT /api/v1/token")
+			return
+		}
+		if ok {
 			next.ServeHTTP(w, r)
 		}
 	})
 }
 
-// getHubTokenStatus tells the UI whether to ask for the token or to set it.
+// getHubTokenStatus tells the UI whether to ask for the token, to set it, or to change it.
 func getHubTokenStatus(tokens HubToken) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		set, err := tokens.IsSet(r.Context())
+		set, mustChange, err := tokens.Status(r.Context())
 		if err != nil {
 			logger.L().Error("cannot read the hub token", helpers.Error(err))
 			writeError(w, http.StatusInternalServerError, "cannot read the hub token")
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]bool{"set": set})
+		writeJSON(w, http.StatusOK, map[string]bool{"set": set, "mustChange": mustChange})
 	}
 }
 
 // setHubToken takes the first token from anyone. After that, only a request
-// with the current token may change it.
+// with the current token may change it, even a token that must be changed.
 func setHubToken(tokens HubToken) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
-			Token string `json:"token"`
+			Token      string `json:"token"`
+			MustChange bool   `json:"mustChange"`
 		}
 		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxTokenBody))
 		decoder.DisallowUnknownFields()
@@ -100,17 +118,22 @@ func setHubToken(tokens HubToken) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "the body is not a valid token object")
 			return
 		}
-		if len(request.Token) < minHubTokenLength || len(request.Token) > maxHubTokenLength || !hubTokenFormat.MatchString(request.Token) {
-			writeError(w, http.StatusBadRequest, "token: use 16 to 128 letters, digits and the characters - . _ ~ + /")
+		if err := checkHubToken(request.Token); err != nil {
+			writeError(w, http.StatusBadRequest, "token: "+err.Error())
 			return
 		}
 
-		err := tokens.SetFirst(r.Context(), request.Token)
+		err := tokens.SetFirst(r.Context(), request.Token, request.MustChange)
 		if errors.Is(err, hub.ErrAlreadyExists) {
-			if !hasHubToken(w, r, tokens) {
+			ok, mustChange := hasHubToken(w, r, tokens)
+			if !ok {
 				return
 			}
-			err = tokens.Replace(r.Context(), request.Token)
+			if mustChange && request.Token == bearerToken(r) {
+				writeError(w, http.StatusBadRequest, "token: the current token must be changed, choose another one")
+				return
+			}
+			err = tokens.Replace(r.Context(), request.Token, request.MustChange)
 		}
 		if err != nil {
 			logger.L().Error("cannot store the hub token", helpers.Error(err))

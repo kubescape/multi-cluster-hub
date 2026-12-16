@@ -68,35 +68,56 @@ function wireModals() {
 /* ---- hub token dialog ---- */
 
 var tokenDialogOpen = false;
-var tokenDialogSets = false; // the hub has no token yet, so the dialog sets the first one
+/* "set": the hub has no token yet. "enter": the user signs in. "change": the token must be changed. */
+var tokenDialogMode = "enter";
 
-function showTokenDialogMode(sets) {
-  tokenDialogSets = sets;
-  $("#modal-token-title").textContent = sets ? "Set the hub token" : "Hub token";
-  $("#token-dialog-intro").textContent = sets
-    ? "This hub has no token yet. The token you set here protects the UI and the API from now on. " +
+var tokenDialogTexts = {
+  set: {
+    title: "Set the hub token", submit: "Set token",
+    intro: "This hub has no token yet. The token you set here protects the UI and the API from now on. " +
       "Keep a copy of it: the hub stores only a hash and cannot show the token again."
-    : "Enter the hub token to use this hub.";
-  $("#token-dialog-input").type = sets ? "text" : "password";
-  $("#token-dialog-generate").classList.toggle("hidden", !sets);
-  $("#token-dialog-submit").textContent = sets ? "Set token" : "Continue";
+  },
+  enter: { title: "Hub token", submit: "Continue", intro: "Enter the hub token to use this hub." },
+  change: {
+    title: "Change the hub token", submit: "Change token",
+    intro: "The current hub token must be changed before you can use this hub. Choose a new token. " +
+      "Keep a copy of it: the hub stores only a hash and cannot show the token again."
+  }
+};
+
+function showTokenDialogMode(mode) {
+  tokenDialogMode = mode;
+  var texts = tokenDialogTexts[mode];
+  $("#modal-token-title").textContent = texts.title;
+  $("#token-dialog-intro").textContent = texts.intro;
+  $("#token-dialog-submit").textContent = texts.submit;
+  $("#token-dialog-input").type = mode === "enter" ? "password" : "text";
+  $("#token-dialog-input").value = "";
+  $("#token-dialog-generate").classList.toggle("hidden", mode === "enter");
 }
 
-/* Asks the user for the hub token. The hub tells whether it has one: if not, the user sets it. */
+/* Asks the user for the hub token. The hub tells whether it has one, and whether it must be changed. */
 function openTokenDialog() {
   if (tokenDialogOpen) return;
   tokenDialogOpen = true;
-  $("#token-dialog-input").value = "";
   showError("#token-dialog-error", "");
   send("GET", "api/v1/token").then(function (text) {
-    showTokenDialogMode(JSON.parse(text).set === false);
+    var status = JSON.parse(text);
+    showTokenDialogMode(!status.set ? "set" : status.mustChange && hubToken() ? "change" : "enter");
   }, function (err) {
-    showTokenDialogMode(false);
+    showTokenDialogMode("enter");
     showError("#token-dialog-error", err.message);
   }).then(function () {
     $("#modal-token").classList.remove("hidden");
     $("#token-dialog-input").focus();
   });
+}
+
+function closeTokenDialog(token) {
+  setHubToken(token);
+  tokenDialogOpen = false;
+  $("#modal-token").classList.add("hidden");
+  currentPage.render();
 }
 
 function wireTokenDialog() {
@@ -110,23 +131,32 @@ function wireTokenDialog() {
     var btn = $("#token-dialog-submit");
     btn.disabled = true;
     showError("#token-dialog-error", "");
-    /* A hub without a token takes this one. Else any protected call tells whether the token is right. */
-    var answer = tokenDialogSets
+    /* A hub without a token takes this one, and a token that must be changed is changed with itself.
+     * Else any protected call tells whether the token is right, and whether it must be changed. */
+    var mode = tokenDialogMode;
+    var answer = mode === "set"
       ? send("PUT", "api/v1/token", { token: token })
-      : send("GET", "api/v1/settings", undefined, token);
+      : mode === "change"
+        ? send("PUT", "api/v1/token", { token: token }, hubToken())
+        : send("GET", "api/v1/settings", undefined, token);
     answer.then(function () {
-      setHubToken(token);
-      tokenDialogOpen = false;
-      $("#modal-token").classList.add("hidden");
-      currentPage.render();
+      closeTokenDialog(token);
     }, function (err) {
-      if (err.status !== 401) { showError("#token-dialog-error", err.message); return; }
-      if (tokenDialogSets) {
-        showTokenDialogMode(false);
-        showError("#token-dialog-error", "Someone set the token of this hub in the meantime. Enter that token.");
-      } else {
-        showError("#token-dialog-error", "The hub does not accept this token.");
+      if (mode === "enter" && err.status === 403) {
+        setHubToken(token);
+        showTokenDialogMode("change");
+        return;
       }
+      if (err.status !== 401) { showError("#token-dialog-error", err.message); return; }
+      if (mode === "enter") {
+        showError("#token-dialog-error", "The hub does not accept this token.");
+        return;
+      }
+      setHubToken("");
+      showTokenDialogMode("enter");
+      showError("#token-dialog-error", mode === "set"
+        ? "Someone set the token of this hub in the meantime. Enter that token."
+        : "Someone changed the token of this hub in the meantime. Enter the new token.");
     }).then(function () {
       btn.disabled = false;
     });

@@ -21,7 +21,7 @@ const testHubToken = "hub-token-of-the-tests"
 func setHubTokenOn(t *testing.T, db *sql.DB) *sqlstore.HubToken {
 	t.Helper()
 	tokens := sqlstore.NewHubToken(db)
-	if err := tokens.SetFirst(t.Context(), testHubToken); err != nil {
+	if err := tokens.SetFirst(t.Context(), testHubToken, false); err != nil {
 		t.Fatal(err)
 	}
 	return tokens
@@ -217,7 +217,7 @@ func TestSetHubToken(t *testing.T) {
 		return callAs(handler, "Bearer "+token, http.MethodGet, "/api/v1/settings", "").Code == http.StatusOK
 	}
 
-	if got := status(); got != `{"set":false}` {
+	if got := status(); got != `{"mustChange":false,"set":false}` {
 		t.Errorf("a new hub: GET /api/v1/token = %s", got)
 	}
 	for name, body := range map[string]string{
@@ -235,7 +235,7 @@ func TestSetHubToken(t *testing.T) {
 			t.Errorf("PUT with %s = %d, want 400", name, rec.Code)
 		}
 	}
-	if got := status(); got != `{"set":false}` {
+	if got := status(); got != `{"mustChange":false,"set":false}` {
 		t.Errorf("after rejected tokens: GET /api/v1/token = %s", got)
 	}
 
@@ -243,7 +243,7 @@ func TestSetHubToken(t *testing.T) {
 	if code := put("", first); code != http.StatusNoContent {
 		t.Fatalf("the first PUT = %d, want 204", code)
 	}
-	if got := status(); got != `{"set":true}` {
+	if got := status(); got != `{"mustChange":false,"set":true}` {
 		t.Errorf("after the first PUT: GET /api/v1/token = %s", got)
 	}
 	if !accepts(first) {
@@ -264,5 +264,61 @@ func TestSetHubToken(t *testing.T) {
 	}
 	if accepts(first) || !accepts(second) {
 		t.Error("after the change the hub must accept the new token only")
+	}
+}
+
+// A token with the mark opens nothing but its own change.
+func TestHubTokenThatMustBeChanged(t *testing.T) {
+	const initial, chosen, temporary = "initial-token-0123456789", "chosen-token-0123456789", "temporary-token-0123456789"
+	tokens := newHubToken(t, false)
+	if err := tokens.SetFirst(t.Context(), initial, true); err != nil {
+		t.Fatal(err)
+	}
+	handler := NewHandler(Options{HubToken: tokens, Settings: newSettings(t, "")})
+	settings := func(token string) *httptest.ResponseRecorder {
+		t.Helper()
+		return callAs(handler, "Bearer "+token, http.MethodGet, "/api/v1/settings", "")
+	}
+	put := func(authorization, body string) int {
+		t.Helper()
+		return callAs(handler, authorization, http.MethodPut, "/api/v1/token", body).Code
+	}
+	status := func() string {
+		t.Helper()
+		return strings.TrimSpace(callAs(handler, "", http.MethodGet, "/api/v1/token", "").Body.String())
+	}
+
+	if got := status(); got != `{"mustChange":true,"set":true}` {
+		t.Errorf("GET /api/v1/token = %s, want the mark", got)
+	}
+	rec := settings(initial)
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "must be changed") {
+		t.Errorf("a marked token on a protected route: %d %s, want 403", rec.Code, rec.Body)
+	}
+	if rec := settings(chosen); !refused(rec) {
+		t.Errorf("a wrong token while the mark is set = %d, want 401", rec.Code)
+	}
+	if code := put("", `{"token": "`+chosen+`"}`); code != http.StatusUnauthorized {
+		t.Errorf("PUT without the marked token = %d, want 401", code)
+	}
+	if code := put("Bearer "+initial, `{"token": "`+initial+`"}`); code != http.StatusBadRequest {
+		t.Errorf("PUT of the marked token itself = %d, want 400", code)
+	}
+	if code := put("Bearer "+initial, `{"token": "`+chosen+`"}`); code != http.StatusNoContent {
+		t.Fatalf("PUT of a new token with the marked one = %d, want 204", code)
+	}
+	if got := status(); got != `{"mustChange":false,"set":true}` {
+		t.Errorf("after the change: GET /api/v1/token = %s", got)
+	}
+	if settings(chosen).Code != http.StatusOK || settings(initial).Code != http.StatusUnauthorized {
+		t.Error("after the change the hub must serve the new token only")
+	}
+
+	// The holder of the token may hand over a temporary one with the mark.
+	if code := put("Bearer "+chosen, `{"token": "`+temporary+`", "mustChange": true}`); code != http.StatusNoContent {
+		t.Fatalf("PUT with the mark = %d, want 204", code)
+	}
+	if got := settings(temporary).Code; got != http.StatusForbidden {
+		t.Errorf("the temporary token on a protected route = %d, want 403", got)
 	}
 }

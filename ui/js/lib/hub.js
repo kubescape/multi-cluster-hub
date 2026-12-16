@@ -44,10 +44,11 @@ function send(method, path, body, token, withStatus) {
   });
 }
 
-/* Sends a request with the token of this browser. When the hub refuses the token, the user is asked for it. */
+/* Sends a request with the token of this browser. When the hub refuses the token, or the token
+ * must be changed (403), the user is asked for a token. */
 function request(method, path, body, withStatus) {
   return send(method, path, body, hubToken(), withStatus).catch(function (err) {
-    if (err.status === 401) openTokenDialog();
+    if (err.status === 401 || err.status === 403) openTokenDialog();
     throw err;
   });
 }
