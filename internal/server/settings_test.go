@@ -4,27 +4,19 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/kubescape/backend/pkg/servicediscovery"
 	v3 "github.com/kubescape/backend/pkg/servicediscovery/v3"
 	"github.com/kubescape/multi-cluster-hub/internal/sqlstore"
+	"github.com/kubescape/multi-cluster-hub/internal/sqlstore/sqlstoretest"
 )
 
 // newSettings returns real settings on a fresh SQLite file.
 func newSettings(t *testing.T, configExternalAddress string) *sqlstore.Settings {
 	t.Helper()
-	db, err := sqlstore.OpenSQLite(filepath.Join(t.TempDir(), "hub.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
-	if err := sqlstore.Migrate(t.Context(), db); err != nil {
-		t.Fatal(err)
-	}
-	return sqlstore.NewSettings(db, configExternalAddress)
+	return sqlstore.NewSettings(sqlstoretest.Migrated(t, sqlstoretest.SQLite), configExternalAddress)
 }
 
 // settingsCall sends a request to the settings endpoint and decodes a 200 answer.

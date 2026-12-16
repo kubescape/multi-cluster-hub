@@ -17,16 +17,16 @@ const (
 // HubToken keeps a SHA-256 hash of the hub token in the settings table, so
 // every hub process on the database knows the same token.
 type HubToken struct {
-	db *sql.DB
+	db *DB
 }
 
-func NewHubToken(db *sql.DB) *HubToken {
+func NewHubToken(db *DB) *HubToken {
 	return &HubToken{db: db}
 }
 
 // read returns the hash of the token, "" when there is none, and whether the token must be changed.
 func (h *HubToken) read(ctx context.Context) (hash string, mustChange bool, err error) {
-	rows, err := h.db.QueryContext(ctx, `SELECT name, value FROM settings WHERE name IN (?, ?)`,
+	rows, err := h.db.QueryContext(ctx, `SELECT name, value FROM settings WHERE name IN ($1, $2)`,
 		hubTokenSetting, hubTokenMustChangeSetting)
 	if err != nil {
 		return "", false, err
@@ -69,7 +69,7 @@ func (h *HubToken) Verify(ctx context.Context, token string) (mustChange bool, e
 func (h *HubToken) SetFirst(ctx context.Context, token string, mustChange bool) error {
 	return h.inTx(ctx, func(tx *sql.Tx) error {
 		result, err := tx.ExecContext(ctx,
-			`INSERT INTO settings (name, value) VALUES (?, ?) ON CONFLICT (name) DO NOTHING`,
+			`INSERT INTO settings (name, value) VALUES ($1, $2) ON CONFLICT (name) DO NOTHING`,
 			hubTokenSetting, hashAccessKey(token))
 		if err != nil {
 			return err
@@ -86,7 +86,7 @@ func (h *HubToken) SetFirst(ctx context.Context, token string, mustChange bool) 
 // Replace puts a new token in place of the current one, or returns hub.ErrNotFound when there is none.
 func (h *HubToken) Replace(ctx context.Context, token string, mustChange bool) error {
 	return h.inTx(ctx, func(tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx, `UPDATE settings SET value = ? WHERE name = ?`, hashAccessKey(token), hubTokenSetting)
+		result, err := tx.ExecContext(ctx, `UPDATE settings SET value = $1 WHERE name = $2`, hashAccessKey(token), hubTokenSetting)
 		if err != nil {
 			return err
 		}
@@ -101,11 +101,11 @@ func (h *HubToken) Replace(ctx context.Context, token string, mustChange bool) e
 
 func setMustChange(ctx context.Context, tx *sql.Tx, mustChange bool) error {
 	if !mustChange {
-		_, err := tx.ExecContext(ctx, `DELETE FROM settings WHERE name = ?`, hubTokenMustChangeSetting)
+		_, err := tx.ExecContext(ctx, `DELETE FROM settings WHERE name = $1`, hubTokenMustChangeSetting)
 		return err
 	}
 	_, err := tx.ExecContext(ctx,
-		`INSERT INTO settings (name, value) VALUES (?, 'true') ON CONFLICT (name) DO NOTHING`,
+		`INSERT INTO settings (name, value) VALUES ($1, 'true') ON CONFLICT (name) DO NOTHING`,
 		hubTokenMustChangeSetting)
 	return err
 }

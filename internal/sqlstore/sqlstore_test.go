@@ -1,33 +1,22 @@
-package sqlstore
+package sqlstore_test
 
 import (
-	"database/sql"
-	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
+
+	"github.com/kubescape/multi-cluster-hub/internal/sqlstore"
+	"github.com/kubescape/multi-cluster-hub/internal/sqlstore/sqlstoretest"
 )
 
-func openMigrated(t *testing.T) *sql.DB {
-	t.Helper()
-	db, err := OpenSQLite(filepath.Join(t.TempDir(), "hub.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
-	if err := Migrate(t.Context(), db); err != nil {
-		t.Fatal(err)
-	}
-	return db
-}
-
-func mustExec(t *testing.T, db *sql.DB, query string, args ...any) {
+func mustExec(t *testing.T, db *sqlstore.DB, query string, args ...any) {
 	t.Helper()
 	if _, err := db.ExecContext(t.Context(), query, args...); err != nil {
 		t.Fatalf("%s: %v", query, err)
 	}
 }
 
-func count(t *testing.T, db *sql.DB, table string) int {
+func count(t *testing.T, db *sqlstore.DB, table string) int {
 	t.Helper()
 	var n int
 	if err := db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM "+table).Scan(&n); err != nil {
@@ -36,51 +25,84 @@ func count(t *testing.T, db *sql.DB, table string) int {
 	return n
 }
 
-func TestMigrateCreatesTheSchema(t *testing.T) {
-	db := openMigrated(t)
-
+// sqliteTables lists the tables of a SQLite database. Both databases take the same migration files.
+func sqliteTables(t *testing.T, db *sqlstore.DB) []string {
+	t.Helper()
 	rows, err := db.QueryContext(t.Context(), `SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer rows.Close()
-	var got []string
+	var names []string
 	for rows.Next() {
 		var name string
 		if err := rows.Scan(&name); err != nil {
 			t.Fatal(err)
 		}
-		got = append(got, name)
+		names = append(names, name)
 	}
+	return names
+}
+
+func TestMigrateCreatesTheSchema(t *testing.T) {
 	want := []string{
 		"clusters", "config_scan_controls", "config_scan_summaries", "credentials",
 		"frameworks", "objects", "schema_migrations", "settings", "vuln_summaries",
 	}
-	if !slices.Equal(got, want) {
+	if got := sqliteTables(t, sqlstoretest.Migrated(t, sqlstoretest.SQLite)); !slices.Equal(got, want) {
 		t.Errorf("tables = %v, want %v", got, want)
+	}
+	db := sqlstoretest.Migrated(t, sqlstoretest.Postgres)
+	for _, table := range want {
+		count(t, db, table)
 	}
 }
 
 func TestMigrateIsRepeatable(t *testing.T) {
-	db := openMigrated(t)
-	if err := Migrate(t.Context(), db); err != nil {
-		t.Fatalf("second Migrate(): %v", err)
+	sqlstoretest.Run(t, func(t *testing.T, kind sqlstoretest.Kind) {
+		db := sqlstoretest.Migrated(t, kind)
+		if err := sqlstore.Migrate(t.Context(), db); err != nil {
+			t.Fatalf("second Migrate(): %v", err)
+		}
+		if got := count(t, db, "schema_migrations"); got != 1 {
+			t.Errorf("schema_migrations has %d rows, want 1", got)
+		}
+	})
+}
+
+// Hub processes that start together on Postgres migrate one after the other.
+func TestMigrateFromSeveralProcesses(t *testing.T) {
+	open := sqlstoretest.Postgres.New(t)
+	const processes = 4
+	errs := make(chan error, processes)
+	var wg sync.WaitGroup
+	for range processes {
+		db := open(t)
+		wg.Go(func() { errs <- sqlstore.Migrate(t.Context(), db) })
 	}
-	if got := count(t, db, "schema_migrations"); got != 1 {
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Error(err)
+		}
+	}
+	if got := count(t, open(t), "schema_migrations"); got != 1 {
 		t.Errorf("schema_migrations has %d rows, want 1", got)
 	}
 }
 
 func TestClusterNamesAreUnique(t *testing.T) {
-	db := openMigrated(t)
-	mustExec(t, db, `INSERT INTO clusters (id, name, created_at) VALUES ('1', 'prod', 0)`)
-	if _, err := db.ExecContext(t.Context(), `INSERT INTO clusters (id, name, created_at) VALUES ('2', 'prod', 0)`); err == nil {
-		t.Error("a second cluster with the same name was accepted")
-	}
+	sqlstoretest.Run(t, func(t *testing.T, kind sqlstoretest.Kind) {
+		db := sqlstoretest.Migrated(t, kind)
+		mustExec(t, db, `INSERT INTO clusters (id, name, created_at) VALUES ('1', 'prod', 0)`)
+		if _, err := db.ExecContext(t.Context(), `INSERT INTO clusters (id, name, created_at) VALUES ('2', 'prod', 0)`); err == nil {
+			t.Error("a second cluster with the same name was accepted")
+		}
+	})
 }
 
 func TestPerKindTablesAcceptRows(t *testing.T) {
-	db := openMigrated(t)
 	const key = `'c1', 'spdx.softwarecomposition.kubescape.io', 'v1beta1', 'summaries', 'default', 'web'`
 	const keyColumns = `cluster_id, api_group, api_version, resource, namespace, name`
 
@@ -101,13 +123,16 @@ func TestPerKindTablesAcceptRows(t *testing.T) {
 			VALUES (` + key + `, 'C-0004', 'High', 8, 'passed', '', '')`,
 	}
 
-	for table, insert := range inserts {
-		mustExec(t, db, insert)
-		if _, err := db.ExecContext(t.Context(), insert); err == nil {
-			t.Errorf("%s accepted the same key twice", table)
+	sqlstoretest.Run(t, func(t *testing.T, kind sqlstoretest.Kind) {
+		db := sqlstoretest.Migrated(t, kind)
+		for table, insert := range inserts {
+			mustExec(t, db, insert)
+			if _, err := db.ExecContext(t.Context(), insert); err == nil {
+				t.Errorf("%s accepted the same key twice", table)
+			}
+			if got := count(t, db, table); got != 1 {
+				t.Errorf("%s has %d rows, want 1", table, got)
+			}
 		}
-		if got := count(t, db, table); got != 1 {
-			t.Errorf("%s has %d rows, want 1", table, got)
-		}
-	}
+	})
 }

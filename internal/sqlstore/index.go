@@ -8,6 +8,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,10 +20,10 @@ var RowTables = []string{"config_scan_controls", "config_scan_summaries", "vuln_
 
 const (
 	keyColumns = `cluster_id, api_group, api_version, resource, namespace, name`
-	whereKey   = `cluster_id = ? AND api_group = ? AND api_version = ? AND resource = ? AND namespace = ? AND name = ?`
+	whereKey   = `cluster_id = $1 AND api_group = $2 AND api_version = $3 AND resource = $4 AND namespace = $5 AND name = $6`
 
 	upsertObject = `INSERT INTO objects (` + keyColumns + `, checksum, resource_version, synced_at, blob_id)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 		ON CONFLICT (` + keyColumns + `) DO UPDATE SET
 			checksum = excluded.checksum, resource_version = excluded.resource_version,
 			synced_at = excluded.synced_at, blob_id = excluded.blob_id`
@@ -39,14 +40,14 @@ var (
 // Index keeps the metadata of objects in the objects table and their rows in the row tables.
 // A row table has the key columns of objects, then one column per row value.
 type Index struct {
-	db        *sql.DB
+	db        *DB
 	rowTables []string
 }
 
 var _ hub.Index = (*Index)(nil)
 
 // NewIndex returns an index that keeps rows in rowTables, which must exist.
-func NewIndex(db *sql.DB, rowTables []string) (*Index, error) {
+func NewIndex(db *DB, rowTables []string) (*Index, error) {
 	for _, table := range rowTables {
 		if !identifier.MatchString(table) {
 			return nil, fmt.Errorf("row table %q is not a valid name", table)
@@ -117,8 +118,12 @@ func (x *Index) insertRow(key []any, row hub.Row) (statement, error) {
 			return statement{}, fmt.Errorf("row of table %s: value %s has the type %T", row.Table, column, value)
 		}
 	}
+	placeholders := make([]string, len(args))
+	for i := range placeholders {
+		placeholders[i] = "$" + strconv.Itoa(i+1)
+	}
 	query := `INSERT INTO ` + row.Table + ` (` + strings.Join(append([]string{keyColumns}, columns...), ", ") + `)
-		VALUES (?` + strings.Repeat(", ?", len(args)-1) + `)`
+		VALUES (` + strings.Join(placeholders, ", ") + `)`
 	return statement{query: query, args: args}, nil
 }
 
@@ -152,7 +157,7 @@ func (x *Index) Delete(ctx context.Context, key hub.ObjectKey) error {
 }
 
 func (x *Index) Purge(ctx context.Context, cluster hub.ClusterID) error {
-	return x.remove(ctx, `cluster_id = ?`, []any{string(cluster)})
+	return x.remove(ctx, `cluster_id = $1`, []any{string(cluster)})
 }
 
 func scanMeta(row interface{ Scan(...any) error }) (hub.ObjectMeta, error) {
@@ -177,7 +182,8 @@ func (x *Index) Get(ctx context.Context, key hub.ObjectKey) (hub.ObjectMeta, err
 
 func (x *Index) List(ctx context.Context, cluster hub.ClusterID, kind hub.Kind) ([]hub.ObjectMeta, error) {
 	rows, err := x.db.QueryContext(ctx,
-		selectObjects+` WHERE cluster_id = ? AND api_group = ? AND api_version = ? AND resource = ? ORDER BY namespace, name`,
+		selectObjects+` WHERE cluster_id = $1 AND api_group = $2 AND api_version = $3 AND resource = $4
+		ORDER BY `+x.db.Dialect.ByteOrder("namespace")+`, `+x.db.Dialect.ByteOrder("name"),
 		string(cluster), kind.Group, kind.Version, kind.Resource)
 	if err != nil {
 		return nil, err
@@ -196,7 +202,7 @@ func (x *Index) List(ctx context.Context, cluster hub.ClusterID, kind hub.Kind) 
 
 func (x *Index) Counts(ctx context.Context, cluster hub.ClusterID) (map[hub.Kind]int, error) {
 	rows, err := x.db.QueryContext(ctx,
-		`SELECT api_group, api_version, resource, COUNT(*) FROM objects WHERE cluster_id = ?
+		`SELECT api_group, api_version, resource, COUNT(*) FROM objects WHERE cluster_id = $1
 		GROUP BY api_group, api_version, resource`, string(cluster))
 	if err != nil {
 		return nil, err
@@ -218,7 +224,7 @@ func (x *Index) Counts(ctx context.Context, cluster hub.ClusterID) (map[hub.Kind
 
 func (x *Index) NewestSync(ctx context.Context, cluster hub.ClusterID) (time.Time, error) {
 	var newest sql.NullInt64
-	err := x.db.QueryRowContext(ctx, `SELECT MAX(synced_at) FROM objects WHERE cluster_id = ?`, string(cluster)).Scan(&newest)
+	err := x.db.QueryRowContext(ctx, `SELECT MAX(synced_at) FROM objects WHERE cluster_id = $1`, string(cluster)).Scan(&newest)
 	if err != nil || !newest.Valid {
 		return time.Time{}, err
 	}
@@ -229,7 +235,7 @@ func (x *Index) Rows(ctx context.Context, cluster hub.ClusterID, table string) (
 	if !slices.Contains(x.rowTables, table) {
 		return nil, fmt.Errorf("%q is not a row table", table)
 	}
-	rows, err := x.db.QueryContext(ctx, `SELECT * FROM `+table+` WHERE cluster_id = ?`, string(cluster))
+	rows, err := x.db.QueryContext(ctx, `SELECT * FROM `+table+` WHERE cluster_id = $1`, string(cluster))
 	if err != nil {
 		return nil, err
 	}
@@ -271,23 +277,9 @@ func (x *Index) Rows(ctx context.Context, cluster hub.ClusterID, table string) (
 			if values[i] == nil {
 				continue
 			}
-			row.Values[column.Name()] = rowValue(column.DatabaseTypeName(), values[i])
+			row.Values[column.Name()] = x.db.Dialect.RowValue(column, values[i])
 		}
 		result = append(result, row)
 	}
 	return result, rows.Err()
-}
-
-// rowValue turns a value read from a row table back into the Go type it was written with.
-func rowValue(columnType string, value any) any {
-	switch value := value.(type) {
-	case int64:
-		// SQLite keeps a BOOLEAN as 0 or 1.
-		if columnType == "BOOLEAN" {
-			return value != 0
-		}
-	case time.Time:
-		return value.UTC()
-	}
-	return value
 }

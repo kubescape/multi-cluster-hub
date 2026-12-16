@@ -3,27 +3,18 @@ package clusters_test
 import (
 	"errors"
 	"net/url"
-	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/kubescape/multi-cluster-hub/internal/clusters"
 	"github.com/kubescape/multi-cluster-hub/internal/hub"
 	"github.com/kubescape/multi-cluster-hub/internal/sqlstore"
+	"github.com/kubescape/multi-cluster-hub/internal/sqlstore/sqlstoretest"
 )
 
 func TestAddAndRemove(t *testing.T) {
-	db, err := sqlstore.OpenSQLite(filepath.Join(t.TempDir(), "hub.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
-	if err := sqlstore.Migrate(t.Context(), db); err != nil {
-		t.Fatal(err)
-	}
-	registry, err := sqlstore.NewRegistry(t.Context(), db)
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := sqlstoretest.Migrated(t, sqlstoretest.SQLite)
+	registry := sqlstore.NewRegistry(db, time.Minute)
 	credentials := sqlstore.NewCredentialStore(db)
 	service := clusters.New(registry, credentials, nil)
 	address, err := url.Parse("https://hub.example.com")

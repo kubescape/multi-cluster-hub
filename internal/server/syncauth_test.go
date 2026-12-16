@@ -1,13 +1,13 @@
 package server
 
 import (
-	"database/sql"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/kubescape/multi-cluster-hub/internal/sqlstore"
+	"github.com/kubescape/multi-cluster-hub/internal/sqlstore/sqlstoretest"
 	"github.com/kubescape/synchronizer/adapters"
 	"github.com/kubescape/synchronizer/core"
 	"github.com/kubescape/synchronizer/domain"
@@ -20,25 +20,15 @@ type testStores struct {
 	registry    *sqlstore.Registry
 	settings    *sqlstore.Settings
 	tokens      *sqlstore.HubToken
-	db          *sql.DB
+	db          *sqlstore.DB
 	account     string
 	accessKey   string
 }
 
 func newStores(t *testing.T) testStores {
 	t.Helper()
-	db, err := sqlstore.OpenSQLite(filepath.Join(t.TempDir(), "hub.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
-	if err := sqlstore.Migrate(t.Context(), db); err != nil {
-		t.Fatal(err)
-	}
-	registry, err := sqlstore.NewRegistry(t.Context(), db)
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := sqlstoretest.Migrated(t, sqlstoretest.SQLite)
+	registry := sqlstore.NewRegistry(db, time.Minute)
 	cluster, err := registry.Add(t.Context(), "prod")
 	if err != nil {
 		t.Fatal(err)

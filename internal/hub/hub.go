@@ -55,8 +55,10 @@ type Row struct {
 }
 
 type Cluster struct {
-	ID        ClusterID
-	Name      string
+	ID   ClusterID
+	Name string
+	// Connected is true while a connection is recorded and the cluster was heard from
+	// within the synchronizer's idle timeout: data or a ping, from any hub process.
 	Connected bool
 	LastSeen  time.Time // zero until the cluster first connects
 	// PassInterval is the cluster's own time between reconciliations. Nil uses the hub's default.
@@ -167,13 +169,16 @@ type Registry interface {
 	Get(ctx context.Context, id ClusterID) (Cluster, error)
 	// List returns all clusters ordered by name.
 	List(ctx context.Context) ([]Cluster, error)
-	// Remove closes the cluster's connection and forgets the cluster, or returns ErrNotFound.
+	// Remove forgets the cluster, or returns ErrNotFound. It closes the cluster's connection at
+	// once in this process; another hub process closes it at its next Touch.
 	Remove(ctx context.Context, id ClusterID) error
-	// Connect records a new connection and closes the one it replaces. It returns ErrNotFound for an unknown cluster.
+	// Connect records a new connection, or returns ErrNotFound for an unknown cluster. It closes
+	// the one it replaces at once in this process; another hub process closes it at its next Touch.
 	Connect(ctx context.Context, id ClusterID, connectionID string, closeConnection func()) error
 	// Disconnect records that a connection ended. It is ignored once a newer connection has replaced it.
 	Disconnect(ctx context.Context, id ClusterID, connectionID string) error
-	// Touch records that the cluster was heard from, or returns ErrNotFound.
+	// Touch records that the cluster was heard from, or returns ErrNotFound. When another hub
+	// process replaced or removed the connection this process holds, Touch closes it.
 	Touch(ctx context.Context, id ClusterID) error
 	// SetPassInterval sets the cluster's own interval, or clears it with nil. It returns ErrNotFound for an unknown cluster.
 	SetPassInterval(ctx context.Context, id ClusterID, interval *time.Duration) error

@@ -20,10 +20,13 @@ import (
 	"github.com/kubescape/multi-cluster-hub/internal/s3store"
 	"github.com/kubescape/multi-cluster-hub/internal/server"
 	"github.com/kubescape/multi-cluster-hub/internal/sqlstore"
+	"github.com/kubescape/multi-cluster-hub/internal/sqlstore/postgres"
+	"github.com/kubescape/multi-cluster-hub/internal/sqlstore/sqlite"
 	"github.com/kubescape/multi-cluster-hub/internal/syncadapter"
 	"github.com/kubescape/multi-cluster-hub/internal/views"
 	storageutils "github.com/kubescape/storage/pkg/utils"
 	"github.com/kubescape/synchronizer/adapters"
+	"github.com/kubescape/synchronizer/core"
 )
 
 // blobGrace is how old a blob must be before the sweep may remove it. A write
@@ -42,6 +45,20 @@ func initLogger(cfg config.Config) error {
 		return nil
 	}
 	return logger.L().SetLevel(cfg.LogLevel)
+}
+
+// openDatabase opens Postgres when the config names a host, and the SQLite file otherwise.
+func openDatabase(ctx context.Context, cfg config.Config, secrets config.Secrets) (*sqlstore.DB, error) {
+	pg := cfg.Postgres
+	if pg.Host == "" {
+		logger.L().Info("database: SQLite", helpers.String("path", cfg.DatabasePath))
+		return sqlite.Open(cfg.DatabasePath)
+	}
+	logger.L().Info("database: Postgres", helpers.String("host", pg.Host), helpers.String("database", pg.Database))
+	return postgres.Open(ctx, postgres.Options{
+		Host: pg.Host, Port: pg.Port, Database: pg.Database, User: pg.User,
+		Password: secrets.Postgres.Password, SSLMode: pg.SSLMode,
+	})
 }
 
 func main() {
@@ -64,7 +81,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	db, err := sqlstore.OpenSQLite(cfg.DatabasePath)
+	db, err := openDatabase(ctx, cfg, secrets)
 	if err != nil {
 		logger.L().Fatal("open database", helpers.Error(err))
 	}
@@ -72,10 +89,8 @@ func main() {
 	if err := sqlstore.Migrate(ctx, db); err != nil {
 		logger.L().Fatal("migrate database", helpers.Error(err))
 	}
-	registry, err := sqlstore.NewRegistry(ctx, db)
-	if err != nil {
-		logger.L().Fatal("load the cluster registry", helpers.Error(err))
-	}
+	// The synchronizer ends a connection silent for this long, so the cluster is no longer connected.
+	registry := sqlstore.NewRegistry(db, core.DefaultServerReadTimeout)
 	index, err := sqlstore.NewIndex(db, sqlstore.RowTables)
 	if err != nil {
 		logger.L().Fatal("set up the index", helpers.Error(err))

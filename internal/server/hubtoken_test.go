@@ -1,16 +1,15 @@
 package server
 
 import (
-	"database/sql"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/kubescape/multi-cluster-hub/internal/sqlstore"
+	"github.com/kubescape/multi-cluster-hub/internal/sqlstore/sqlstoretest"
 	"github.com/kubescape/multi-cluster-hub/internal/views"
 )
 
@@ -18,7 +17,7 @@ import (
 const testHubToken = "hub-token-of-the-tests"
 
 // setHubTokenOn returns the real token store of a database, with testHubToken set.
-func setHubTokenOn(t *testing.T, db *sql.DB) *sqlstore.HubToken {
+func setHubTokenOn(t *testing.T, db *sqlstore.DB) *sqlstore.HubToken {
 	t.Helper()
 	tokens := sqlstore.NewHubToken(db)
 	if err := tokens.SetFirst(t.Context(), testHubToken, false); err != nil {
@@ -30,14 +29,7 @@ func setHubTokenOn(t *testing.T, db *sql.DB) *sqlstore.HubToken {
 // newHubToken returns a real token store on a fresh SQLite file. With set, it holds testHubToken.
 func newHubToken(t *testing.T, set bool) *sqlstore.HubToken {
 	t.Helper()
-	db, err := sqlstore.OpenSQLite(filepath.Join(t.TempDir(), "token.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
-	if err := sqlstore.Migrate(t.Context(), db); err != nil {
-		t.Fatal(err)
-	}
+	db := sqlstoretest.Migrated(t, sqlstoretest.SQLite)
 	if set {
 		return setHubTokenOn(t, db)
 	}

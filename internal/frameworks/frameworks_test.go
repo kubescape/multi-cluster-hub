@@ -13,19 +13,12 @@ import (
 	"github.com/kubescape/multi-cluster-hub/internal/frameworks"
 	"github.com/kubescape/multi-cluster-hub/internal/hub"
 	"github.com/kubescape/multi-cluster-hub/internal/sqlstore"
+	"github.com/kubescape/multi-cluster-hub/internal/sqlstore/sqlstoretest"
 )
 
 func newStore(t *testing.T) *sqlstore.FrameworkStore {
 	t.Helper()
-	db, err := sqlstore.OpenSQLite(filepath.Join(t.TempDir(), "hub.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
-	if err := sqlstore.Migrate(t.Context(), db); err != nil {
-		t.Fatal(err)
-	}
-	return sqlstore.NewFrameworkStore(db)
+	return sqlstore.NewFrameworkStore(sqlstoretest.Migrated(t, sqlstoretest.SQLite))
 }
 
 func fixture(t *testing.T) []byte {

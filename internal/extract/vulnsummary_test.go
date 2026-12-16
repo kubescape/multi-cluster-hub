@@ -12,6 +12,7 @@ import (
 	"github.com/kubescape/multi-cluster-hub/internal/hub"
 	"github.com/kubescape/multi-cluster-hub/internal/hub/hubtest"
 	"github.com/kubescape/multi-cluster-hub/internal/sqlstore"
+	"github.com/kubescape/multi-cluster-hub/internal/sqlstore/sqlstoretest"
 )
 
 // realSummary is a summary as a hub received it from a member cluster.
@@ -109,15 +110,7 @@ func TestVulnerabilitySummaryRejects(t *testing.T) {
 
 // The row fits the table of the migrations, and comes back as it went in.
 func TestVulnerabilitySummaryRowFitsItsTable(t *testing.T) {
-	db, err := sqlstore.OpenSQLite(filepath.Join(t.TempDir(), "hub.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
-	if err := sqlstore.Migrate(t.Context(), db); err != nil {
-		t.Fatal(err)
-	}
-	index, err := sqlstore.NewIndex(db, sqlstore.RowTables)
+	index, err := sqlstore.NewIndex(sqlstoretest.Migrated(t, sqlstoretest.SQLite), sqlstore.RowTables)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -16,12 +16,12 @@ import (
 // CredentialStore keeps a SHA-256 hash of each cluster's access key.
 // The keys are random 256-bit values, so a fast hash is enough.
 type CredentialStore struct {
-	db *sql.DB
+	db *DB
 }
 
 var _ hub.CredentialStore = (*CredentialStore)(nil)
 
-func NewCredentialStore(db *sql.DB) *CredentialStore {
+func NewCredentialStore(db *DB) *CredentialStore {
 	return &CredentialStore{db: db}
 }
 
@@ -37,7 +37,7 @@ func (s *CredentialStore) Issue(ctx context.Context, cluster hub.ClusterID) (str
 	}
 	accessKey := hex.EncodeToString(secret)
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO credentials (cluster_id, access_key_hash, issued_at) VALUES (?, ?, ?)
+		INSERT INTO credentials (cluster_id, access_key_hash, issued_at) VALUES ($1, $2, $3)
 		ON CONFLICT (cluster_id) DO UPDATE SET access_key_hash = excluded.access_key_hash, issued_at = excluded.issued_at`,
 		string(cluster), hashAccessKey(accessKey), time.Now().UnixMilli())
 	if err != nil {
@@ -48,7 +48,7 @@ func (s *CredentialStore) Issue(ctx context.Context, cluster hub.ClusterID) (str
 
 func (s *CredentialStore) Verify(ctx context.Context, cluster hub.ClusterID, accessKey string) error {
 	var want string
-	err := s.db.QueryRowContext(ctx, `SELECT access_key_hash FROM credentials WHERE cluster_id = ?`, string(cluster)).Scan(&want)
+	err := s.db.QueryRowContext(ctx, `SELECT access_key_hash FROM credentials WHERE cluster_id = $1`, string(cluster)).Scan(&want)
 	if errors.Is(err, sql.ErrNoRows) {
 		return hub.ErrUnauthorized
 	}
@@ -62,6 +62,6 @@ func (s *CredentialStore) Verify(ctx context.Context, cluster hub.ClusterID, acc
 }
 
 func (s *CredentialStore) Revoke(ctx context.Context, cluster hub.ClusterID) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM credentials WHERE cluster_id = ?`, string(cluster))
+	_, err := s.db.ExecContext(ctx, `DELETE FROM credentials WHERE cluster_id = $1`, string(cluster))
 	return err
 }

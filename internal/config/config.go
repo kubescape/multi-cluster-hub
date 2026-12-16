@@ -48,9 +48,11 @@ type Config struct {
 	ListenAddress string `json:"listenAddress"`
 	// ExternalAddress is where member clusters reach the hub. Empty until it is known.
 	ExternalAddress string `json:"externalAddress"`
-	// DatabasePath is the SQLite file. Its directory must exist.
-	DatabasePath string      `json:"databasePath"`
-	ObjectStore  ObjectStore `json:"objectStore"`
+	// DatabasePath is the SQLite file. Its directory must exist. Unused with Postgres.
+	DatabasePath string `json:"databasePath"`
+	// Postgres, when it has a host, holds the database instead of SQLite.
+	Postgres    Postgres    `json:"postgres"`
+	ObjectStore ObjectStore `json:"objectStore"`
 	// ReconcileInterval is the time between two reconciliations with a connected
 	// cluster. Zero leaves only the one at connect.
 	ReconcileInterval Duration `json:"reconcileInterval"`
@@ -72,9 +74,24 @@ type ObjectStore struct {
 	Bucket string `json:"bucket"`
 }
 
+// Postgres is a database on a Postgres server. Its password is in the secret config file.
+type Postgres struct {
+	Host     string `json:"host"`
+	Port     int    `json:"port"`
+	Database string `json:"database"`
+	User     string `json:"user"`
+	// SSLMode is a libpq sslmode, such as require or verify-full. Empty means prefer.
+	SSLMode string `json:"sslMode"`
+}
+
 // Secrets is the content of the secret config file.
 type Secrets struct {
 	ObjectStore ObjectStoreSecrets `json:"objectStore"`
+	Postgres    PostgresSecrets    `json:"postgres"`
+}
+
+type PostgresSecrets struct {
+	Password string `json:"password"`
 }
 
 // ObjectStoreSecrets may be empty for a store that takes unsigned requests.
@@ -121,6 +138,9 @@ func Load(path string) (Config, error) {
 	if cfg.DatabasePath == "" {
 		return Config{}, errors.New("databasePath is empty")
 	}
+	if err := checkPostgres(&cfg.Postgres); err != nil {
+		return Config{}, fmt.Errorf("postgres: %w", err)
+	}
 	if cfg.ObjectStore.Endpoint != "" {
 		if u, err := url.Parse(cfg.ObjectStore.Endpoint); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 			return Config{}, fmt.Errorf("objectStore.endpoint: %q is not an http or https URL", cfg.ObjectStore.Endpoint)
@@ -142,6 +162,32 @@ func Load(path string) (Config, error) {
 		return Config{}, fmt.Errorf("loggerName: unknown logger %q", cfg.LoggerName)
 	}
 	return cfg, nil
+}
+
+var sslModes = []string{"", "disable", "allow", "prefer", "require", "verify-ca", "verify-full"}
+
+// checkPostgres checks the settings of a Postgres database and fills in the default port.
+func checkPostgres(p *Postgres) error {
+	if p.Host == "" {
+		if *p != (Postgres{}) {
+			return errors.New("host is empty, so the other settings would be ignored")
+		}
+		return nil
+	}
+	if p.Port == 0 {
+		p.Port = 5432
+	}
+	switch {
+	case p.Port < 1 || p.Port > 65535:
+		return fmt.Errorf("port %d is not a TCP port", p.Port)
+	case p.Database == "":
+		return errors.New("database is empty")
+	case p.User == "":
+		return errors.New("user is empty")
+	case !slices.Contains(sslModes, p.SSLMode):
+		return fmt.Errorf("sslMode %q is not one of %s", p.SSLMode, strings.Join(sslModes[1:], ", "))
+	}
+	return nil
 }
 
 // LoadSecrets reads the secret config file.

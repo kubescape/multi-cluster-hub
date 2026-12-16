@@ -15,6 +15,21 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
+    # The address and the user are those of internal/sqlstore/sqlstoretest/postgres.json.
+    services:
+      postgres:
+        image: postgres:18.7-alpine
+        env:
+          POSTGRES_USER: hub-test
+          POSTGRES_PASSWORD: hub-test
+          POSTGRES_DB: hub-test
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hub-test"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

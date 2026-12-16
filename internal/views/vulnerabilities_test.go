@@ -7,11 +7,13 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/kubescape/multi-cluster-hub/internal/extract"
 	"github.com/kubescape/multi-cluster-hub/internal/frameworks"
 	"github.com/kubescape/multi-cluster-hub/internal/hub"
 	"github.com/kubescape/multi-cluster-hub/internal/sqlstore"
+	"github.com/kubescape/multi-cluster-hub/internal/sqlstore/sqlstoretest"
 	"github.com/kubescape/multi-cluster-hub/internal/views"
 )
 
@@ -26,18 +28,9 @@ type fleet struct {
 
 func newFleet(t *testing.T, clusters ...string) *fleet {
 	t.Helper()
-	db, err := sqlstore.OpenSQLite(filepath.Join(t.TempDir(), "hub.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
-	if err := sqlstore.Migrate(t.Context(), db); err != nil {
-		t.Fatal(err)
-	}
-	f := &fleet{t: t, ids: map[string]hub.ClusterID{}}
-	if f.registry, err = sqlstore.NewRegistry(t.Context(), db); err != nil {
-		t.Fatal(err)
-	}
+	db := sqlstoretest.Migrated(t, sqlstoretest.SQLite)
+	f := &fleet{t: t, ids: map[string]hub.ClusterID{}, registry: sqlstore.NewRegistry(db, time.Minute)}
+	var err error
 	if f.index, err = sqlstore.NewIndex(db, sqlstore.RowTables); err != nil {
 		t.Fatal(err)
 	}

@@ -22,6 +22,7 @@ import (
 	"github.com/kubescape/multi-cluster-hub/internal/s3store"
 	"github.com/kubescape/multi-cluster-hub/internal/s3store/s3storetest"
 	"github.com/kubescape/multi-cluster-hub/internal/sqlstore"
+	"github.com/kubescape/multi-cluster-hub/internal/sqlstore/sqlite"
 	storageutils "github.com/kubescape/storage/pkg/utils"
 )
 
@@ -175,7 +176,7 @@ type hubProcess struct {
 // index reads and writes the database of the hub, also while the hub runs.
 func (h *hubProcess) index(t *testing.T) *sqlstore.Index {
 	t.Helper()
-	db, err := sqlstore.OpenSQLite(h.databasePath)
+	db, err := sqlite.Open(h.databasePath)
 	if err != nil {
 		t.Fatal(err)
 	}

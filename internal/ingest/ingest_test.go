@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"sync"
@@ -18,6 +17,7 @@ import (
 	"github.com/kubescape/multi-cluster-hub/internal/s3store"
 	"github.com/kubescape/multi-cluster-hub/internal/s3store/s3storetest"
 	"github.com/kubescape/multi-cluster-hub/internal/sqlstore"
+	"github.com/kubescape/multi-cluster-hub/internal/sqlstore/sqlstoretest"
 )
 
 var (
@@ -35,15 +35,7 @@ func realStores(t *testing.T) (hub.BlobStore, hub.Index) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := sqlstore.OpenSQLite(filepath.Join(t.TempDir(), "hub.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
-	if err := sqlstore.Migrate(t.Context(), db); err != nil {
-		t.Fatal(err)
-	}
-	index, err := sqlstore.NewIndex(db, sqlstore.RowTables)
+	index, err := sqlstore.NewIndex(sqlstoretest.Migrated(t, sqlstoretest.SQLite), sqlstore.RowTables)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -6,13 +6,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"io"
 	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os/exec"
-	"path/filepath"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -28,6 +28,7 @@ import (
 	"github.com/kubescape/multi-cluster-hub/internal/s3store/s3storetest"
 	"github.com/kubescape/multi-cluster-hub/internal/server"
 	"github.com/kubescape/multi-cluster-hub/internal/sqlstore"
+	"github.com/kubescape/multi-cluster-hub/internal/sqlstore/sqlstoretest"
 	"github.com/kubescape/multi-cluster-hub/internal/syncadapter"
 	"github.com/kubescape/multi-cluster-hub/internal/views"
 	storageutils "github.com/kubescape/storage/pkg/utils"
@@ -52,6 +53,19 @@ type localHub struct {
 	credentials *sqlstore.CredentialStore
 }
 
+var database = flag.String("database", "sqlite", "database of the hub in this process: sqlite, or postgres on the server of internal/sqlstore/sqlstoretest/postgres.json")
+
+func localHubDatabase(t *testing.T) sqlstoretest.Kind {
+	t.Helper()
+	for _, kind := range sqlstoretest.Kinds {
+		if kind.Name == *database {
+			return kind
+		}
+	}
+	t.Fatalf("-database %q is not sqlite or postgres", *database)
+	return sqlstoretest.Kind{}
+}
+
 // startLocalHub runs a hub that passes over a connected cluster at connect only.
 func startLocalHub(t *testing.T) *localHub {
 	t.Helper()
@@ -62,18 +76,8 @@ func startLocalHub(t *testing.T) *localHub {
 // sweeps the blobs that are older than grace. A messages log turns the debug mode on.
 func startLocalHubWithPasses(t *testing.T, interval, grace time.Duration, messages io.Writer) *localHub {
 	t.Helper()
-	db, err := sqlstore.OpenSQLite(filepath.Join(t.TempDir(), "hub.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
-	if err := sqlstore.Migrate(t.Context(), db); err != nil {
-		t.Fatal(err)
-	}
-	registry, err := sqlstore.NewRegistry(t.Context(), db)
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := sqlstoretest.Migrated(t, localHubDatabase(t))
+	registry := sqlstore.NewRegistry(db, core.DefaultServerReadTimeout)
 	index, err := sqlstore.NewIndex(db, sqlstore.RowTables)
 	if err != nil {
 		t.Fatal(err)

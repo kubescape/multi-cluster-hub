@@ -1,4 +1,5 @@
-// Package sqlstore opens the hub database and applies its migrations.
+// Package sqlstore keeps the hub's data in SQL and applies its migrations.
+// The packages sqlite and postgres open a database for it.
 package sqlstore
 
 import (
@@ -7,41 +8,49 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
-
-	_ "modernc.org/sqlite"
 )
 
 //go:embed migrations/*.sql
 var migrations embed.FS
 
-// OpenSQLite opens the SQLite database file at path, creating it when missing.
-func OpenSQLite(path string) (*sql.DB, error) {
-	pragmas := url.Values{"_pragma": {"busy_timeout(5000)", "journal_mode(WAL)"}}
-	db, err := sql.Open("sqlite", "file:"+path+"?"+pragmas.Encode())
-	if err != nil {
-		return nil, err
-	}
-	if err := db.Ping(); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("open %s: %w", path, err)
-	}
-	return db, nil
+// Dialect is what differs between the databases. Statements use $1-style
+// placeholders, which both databases take.
+type Dialect interface {
+	// ByteOrder returns an ORDER BY term that sorts column by its bytes.
+	ByteOrder(column string) string
+	// RowValue turns a value read from a row table back into the Go type it was written with.
+	RowValue(column *sql.ColumnType, value any) any
+	// LockMigrations keeps other hub processes out of the migrations until tx ends.
+	LockMigrations(ctx context.Context, tx *sql.Tx) error
 }
 
-// Migrate applies the migrations that db has not seen yet, in file-name order.
-// A file is named <version>_<title>.sql and runs in one transaction.
-func Migrate(ctx context.Context, db *sql.DB) error {
-	if _, err := db.ExecContext(ctx,
+// DB is a hub database and the dialect of its SQL.
+type DB struct {
+	*sql.DB
+	Dialect Dialect
+}
+
+// Migrate applies the migrations that db has not seen yet, in file-name order,
+// in one transaction. A file is named <version>_<title>.sql.
+func Migrate(ctx context.Context, db *DB) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := db.Dialect.LockMigrations(ctx, tx); err != nil {
+		return fmt.Errorf("lock the migrations: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx,
 		`CREATE TABLE IF NOT EXISTS schema_migrations (version BIGINT PRIMARY KEY, applied_at BIGINT NOT NULL)`); err != nil {
 		return fmt.Errorf("create schema_migrations: %w", err)
 	}
 	var current int64
-	if err := db.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&current); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&current); err != nil {
 		return fmt.Errorf("read schema version: %w", err)
 	}
 
@@ -59,29 +68,22 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 		if version <= current {
 			continue
 		}
-		if err := apply(ctx, db, name, version); err != nil {
+		if err := apply(ctx, tx, name, version); err != nil {
 			return fmt.Errorf("migration %s: %w", name, err)
 		}
 	}
-	return nil
+	return tx.Commit()
 }
 
-func apply(ctx context.Context, db *sql.DB, name string, version int64) error {
+func apply(ctx context.Context, tx *sql.Tx, name string, version int64) error {
 	script, err := migrations.ReadFile(name)
 	if err != nil {
 		return err
 	}
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
 	if _, err := tx.ExecContext(ctx, string(script)); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)`,
-		version, time.Now().UnixMilli()); err != nil {
-		return err
-	}
-	return tx.Commit()
+	_, err = tx.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES ($1, $2)`,
+		version, time.Now().UnixMilli())
+	return err
 }

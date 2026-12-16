@@ -16,12 +16,13 @@ type connection struct {
 	close func()
 }
 
-// Registry keeps the member clusters in the clusters table. A live connection
-// is the row's connection_id plus, in memory, the function that closes it.
-// One hub process owns the table: NewRegistry clears the connections that a
-// previous process left behind.
+// Registry keeps the member clusters in the clusters table. A cluster is connected
+// while its row names a connection and the cluster was heard from within idle.
+// Several hub processes may share the table: each keeps in memory only the close
+// functions of the connections it holds.
 type Registry struct {
-	db *sql.DB
+	db   *DB
+	idle time.Duration
 	// mu keeps connection_id and connections in step.
 	mu          sync.Mutex
 	connections map[hub.ClusterID]connection
@@ -29,17 +30,15 @@ type Registry struct {
 
 var _ hub.Registry = (*Registry)(nil)
 
-func NewRegistry(ctx context.Context, db *sql.DB) (*Registry, error) {
-	if _, err := db.ExecContext(ctx, `UPDATE clusters SET connection_id = NULL WHERE connection_id IS NOT NULL`); err != nil {
-		return nil, err
-	}
-	return &Registry{db: db, connections: map[hub.ClusterID]connection{}}, nil
+// NewRegistry returns a registry where a cluster that was not heard from for idle shows as disconnected.
+func NewRegistry(db *DB, idle time.Duration) *Registry {
+	return &Registry{db: db, idle: idle, connections: map[hub.ClusterID]connection{}}
 }
 
 func (r *Registry) Add(ctx context.Context, name string) (hub.Cluster, error) {
 	cluster := hub.Cluster{ID: hub.ClusterID(uuid.NewString()), Name: name}
 	result, err := r.db.ExecContext(ctx,
-		`INSERT INTO clusters (id, name, created_at) VALUES (?, ?, ?) ON CONFLICT (name) DO NOTHING`,
+		`INSERT INTO clusters (id, name, created_at) VALUES ($1, $2, $3) ON CONFLICT (name) DO NOTHING`,
 		string(cluster.ID), name, time.Now().UnixMilli())
 	if err != nil {
 		return hub.Cluster{}, err
@@ -54,7 +53,7 @@ func (r *Registry) Add(ctx context.Context, name string) (hub.Cluster, error) {
 
 const selectClusters = `SELECT id, name, last_seen, connection_id, pass_interval FROM clusters`
 
-func scanCluster(row interface{ Scan(...any) error }) (hub.Cluster, error) {
+func (r *Registry) scanCluster(row interface{ Scan(...any) error }) (hub.Cluster, error) {
 	var (
 		cluster      hub.Cluster
 		lastSeen     sql.NullInt64
@@ -71,12 +70,12 @@ func scanCluster(row interface{ Scan(...any) error }) (hub.Cluster, error) {
 		interval := time.Duration(passInterval.Int64) * time.Millisecond
 		cluster.PassInterval = &interval
 	}
-	cluster.Connected = connectionID.Valid
+	cluster.Connected = connectionID.Valid && time.Since(cluster.LastSeen) < r.idle
 	return cluster, nil
 }
 
 func (r *Registry) Get(ctx context.Context, id hub.ClusterID) (hub.Cluster, error) {
-	cluster, err := scanCluster(r.db.QueryRowContext(ctx, selectClusters+` WHERE id = ?`, string(id)))
+	cluster, err := r.scanCluster(r.db.QueryRowContext(ctx, selectClusters+` WHERE id = $1`, string(id)))
 	if errors.Is(err, sql.ErrNoRows) {
 		return hub.Cluster{}, hub.ErrNotFound
 	}
@@ -84,14 +83,14 @@ func (r *Registry) Get(ctx context.Context, id hub.ClusterID) (hub.Cluster, erro
 }
 
 func (r *Registry) List(ctx context.Context) ([]hub.Cluster, error) {
-	rows, err := r.db.QueryContext(ctx, selectClusters+` ORDER BY name`)
+	rows, err := r.db.QueryContext(ctx, selectClusters+` ORDER BY `+r.db.Dialect.ByteOrder("name"))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var clusters []hub.Cluster
 	for rows.Next() {
-		cluster, err := scanCluster(rows)
+		cluster, err := r.scanCluster(rows)
 		if err != nil {
 			return nil, err
 		}
@@ -110,9 +109,11 @@ func (r *Registry) changed(ctx context.Context, query string, args ...any) (bool
 	return n > 0, err
 }
 
+// Remove closes the cluster's connection when this process holds it. Another
+// process that holds it closes it at its next Touch.
 func (r *Registry) Remove(ctx context.Context, id hub.ClusterID) error {
 	r.mu.Lock()
-	removed, err := r.changed(ctx, `DELETE FROM clusters WHERE id = ?`, string(id))
+	removed, err := r.changed(ctx, `DELETE FROM clusters WHERE id = $1`, string(id))
 	current, connected := r.connections[id]
 	if removed {
 		delete(r.connections, id)
@@ -130,9 +131,11 @@ func (r *Registry) Remove(ctx context.Context, id hub.ClusterID) error {
 	return nil
 }
 
+// Connect closes the connection it replaces when this process holds it. Another
+// process that holds it closes it at its next Touch.
 func (r *Registry) Connect(ctx context.Context, id hub.ClusterID, connectionID string, closeConnection func()) error {
 	r.mu.Lock()
-	found, err := r.changed(ctx, `UPDATE clusters SET connection_id = ?, last_seen = ? WHERE id = ?`,
+	found, err := r.changed(ctx, `UPDATE clusters SET connection_id = $1, last_seen = $2 WHERE id = $3`,
 		connectionID, time.Now().UnixMilli(), string(id))
 	replaced, hadConnection := r.connections[id]
 	if found {
@@ -154,7 +157,7 @@ func (r *Registry) Connect(ctx context.Context, id hub.ClusterID, connectionID s
 func (r *Registry) Disconnect(ctx context.Context, id hub.ClusterID, connectionID string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	current, err := r.changed(ctx, `UPDATE clusters SET connection_id = NULL, last_seen = ? WHERE id = ? AND connection_id = ?`,
+	current, err := r.changed(ctx, `UPDATE clusters SET connection_id = NULL, last_seen = $1 WHERE id = $2 AND connection_id = $3`,
 		time.Now().UnixMilli(), string(id), connectionID)
 	if current {
 		delete(r.connections, id)
@@ -167,18 +170,37 @@ func (r *Registry) SetPassInterval(ctx context.Context, id hub.ClusterID, interv
 	if interval != nil {
 		millis = sql.NullInt64{Int64: interval.Milliseconds(), Valid: true}
 	}
-	found, err := r.changed(ctx, `UPDATE clusters SET pass_interval = ? WHERE id = ?`, millis, string(id))
-	if err != nil {
-		return err
-	}
-	if !found {
-		return hub.ErrNotFound
-	}
-	return nil
+	return r.changeOne(ctx, `UPDATE clusters SET pass_interval = $1 WHERE id = $2`, millis, string(id))
 }
 
+// Touch records that the cluster was heard from. When this process holds the
+// cluster's connection and another process replaced or removed it, Touch closes it.
 func (r *Registry) Touch(ctx context.Context, id hub.ClusterID) error {
-	found, err := r.changed(ctx, `UPDATE clusters SET last_seen = ? WHERE id = ?`, time.Now().UnixMilli(), string(id))
+	now := time.Now().UnixMilli()
+	r.mu.Lock()
+	held, holds := r.connections[id]
+	if !holds {
+		r.mu.Unlock()
+		return r.changeOne(ctx, `UPDATE clusters SET last_seen = $1 WHERE id = $2`, now, string(id))
+	}
+	current, err := r.changed(ctx, `UPDATE clusters SET last_seen = $1 WHERE id = $2 AND connection_id = $3`,
+		now, string(id), held.id)
+	if err == nil && !current {
+		delete(r.connections, id)
+	}
+	r.mu.Unlock()
+	if err != nil || current {
+		return err
+	}
+	held.close()
+	// The row belongs to the newer connection now; only its absence is news.
+	_, err = r.Get(ctx, id)
+	return err
+}
+
+// changeOne runs a statement that targets one cluster, or returns hub.ErrNotFound.
+func (r *Registry) changeOne(ctx context.Context, query string, args ...any) error {
+	found, err := r.changed(ctx, query, args...)
 	if err != nil {
 		return err
 	}

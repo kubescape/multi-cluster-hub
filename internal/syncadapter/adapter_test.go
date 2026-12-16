@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -30,6 +29,7 @@ import (
 	"github.com/kubescape/multi-cluster-hub/internal/s3store/s3storetest"
 	"github.com/kubescape/multi-cluster-hub/internal/server"
 	"github.com/kubescape/multi-cluster-hub/internal/sqlstore"
+	"github.com/kubescape/multi-cluster-hub/internal/sqlstore/sqlstoretest"
 	"github.com/kubescape/multi-cluster-hub/internal/syncadapter"
 	storageutils "github.com/kubescape/storage/pkg/utils"
 	"github.com/kubescape/synchronizer/adapters"
@@ -130,18 +130,8 @@ type stores struct {
 
 func newStores(t *testing.T) stores {
 	t.Helper()
-	db, err := sqlstore.OpenSQLite(filepath.Join(t.TempDir(), "hub.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
-	if err := sqlstore.Migrate(t.Context(), db); err != nil {
-		t.Fatal(err)
-	}
-	registry, err := sqlstore.NewRegistry(t.Context(), db)
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := sqlstoretest.Migrated(t, sqlstoretest.SQLite)
+	registry := sqlstore.NewRegistry(db, time.Minute)
 	tokens := sqlstore.NewHubToken(db)
 	if err := tokens.SetFirst(t.Context(), testHubToken, false); err != nil {
 		t.Fatal(err)
@@ -815,15 +805,7 @@ func realIngester(t *testing.T) *ingest.Ingester {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := sqlstore.OpenSQLite(filepath.Join(t.TempDir(), "objects.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
-	if err := sqlstore.Migrate(t.Context(), db); err != nil {
-		t.Fatal(err)
-	}
-	index, err := sqlstore.NewIndex(db, sqlstore.RowTables)
+	index, err := sqlstore.NewIndex(sqlstoretest.Migrated(t, sqlstoretest.SQLite), sqlstore.RowTables)
 	if err != nil {
 		t.Fatal(err)
 	}

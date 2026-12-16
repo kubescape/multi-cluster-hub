@@ -48,6 +48,22 @@ func TestLoad(t *testing.T) {
 		{name: "object store endpoint without a scheme", content: `{"objectStore": {"bucket": "hub", "endpoint": "127.0.0.1:8333"}}`, wantErr: true},
 		{name: "access key in the plain file", content: `{"objectStore": {"bucket": "hub", "accessKey": "x"}}`, wantErr: true},
 		{name: "not JSON", content: `listenAddress: :9000`, wantErr: true},
+		{
+			name:    "postgres with the default port",
+			content: `{"postgres": {"host": "db", "database": "hub", "user": "hub", "sslMode": "verify-full"}, ` + bucket + `}`,
+			want:    withPostgres(defaults, Postgres{Host: "db", Port: 5432, Database: "hub", User: "hub", SSLMode: "verify-full"}),
+		},
+		{
+			name:    "postgres on another port",
+			content: `{"postgres": {"host": "db", "port": 6432, "database": "hub", "user": "hub"}, ` + bucket + `}`,
+			want:    withPostgres(defaults, Postgres{Host: "db", Port: 6432, Database: "hub", User: "hub"}),
+		},
+		{name: "postgres without a host", content: `{"postgres": {"database": "hub", "user": "hub"}, ` + bucket + `}`, wantErr: true},
+		{name: "postgres without a database", content: `{"postgres": {"host": "db", "user": "hub"}, ` + bucket + `}`, wantErr: true},
+		{name: "postgres without a user", content: `{"postgres": {"host": "db", "database": "hub"}, ` + bucket + `}`, wantErr: true},
+		{name: "postgres port out of range", content: `{"postgres": {"host": "db", "port": 70000, "database": "hub", "user": "hub"}, ` + bucket + `}`, wantErr: true},
+		{name: "unknown sslMode", content: `{"postgres": {"host": "db", "database": "hub", "user": "hub", "sslMode": "on"}, ` + bucket + `}`, wantErr: true},
+		{name: "postgres password in the plain file", content: `{"postgres": {"host": "db", "database": "hub", "user": "hub", "password": "x"}, ` + bucket + `}`, wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -64,6 +80,11 @@ func TestLoad(t *testing.T) {
 			}
 		})
 	}
+}
+
+func withPostgres(cfg Config, postgres Postgres) Config {
+	cfg.Postgres = postgres
+	return cfg
 }
 
 func TestLoadMissingFile(t *testing.T) {
@@ -89,6 +110,12 @@ func TestLoadSecrets(t *testing.T) {
 		{name: "secret key alone", content: `{"objectStore": {"secretKey": "s3cr3t"}}`, wantErr: true},
 		{name: "unknown field", content: `{"objectStore": {"bucket": "hub"}}`, wantErr: true},
 		{name: "secret that is not a string", content: `{"objectStore": {"accessKey": "id", "secretKey": 53173}}`, wantErr: true},
+		{
+			name:    "postgres password",
+			content: `{"postgres": {"password": "s3cr3t"}}`,
+			want:    Secrets{Postgres: PostgresSecrets{Password: "s3cr3t"}},
+		},
+		{name: "postgres password that is not a string", content: `{"postgres": {"password": 53173}}`, wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -14,12 +14,12 @@ import (
 
 // FrameworkStore keeps the custom frameworks in the frameworks table.
 type FrameworkStore struct {
-	db *sql.DB
+	db *DB
 }
 
 var _ hub.FrameworkStore = (*FrameworkStore)(nil)
 
-func NewFrameworkStore(db *sql.DB) *FrameworkStore {
+func NewFrameworkStore(db *DB) *FrameworkStore {
 	return &FrameworkStore{db: db}
 }
 
@@ -30,7 +30,7 @@ func (s *FrameworkStore) Create(ctx context.Context, framework hub.Framework) er
 	}
 	now := time.Now().UnixMilli()
 	result, err := s.db.ExecContext(ctx, `
-		INSERT INTO frameworks (name_key, name, description, control_ids, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+		INSERT INTO frameworks (name_key, name, description, control_ids, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6)
 		ON CONFLICT (name_key) DO NOTHING`,
 		strings.ToLower(framework.Name), framework.Name, framework.Description, string(controlIDs), now, now)
 	return changedOne(result, err, hub.ErrAlreadyExists)
@@ -38,7 +38,7 @@ func (s *FrameworkStore) Create(ctx context.Context, framework hub.Framework) er
 
 func (s *FrameworkStore) Get(ctx context.Context, name string) (hub.Framework, error) {
 	framework, err := scanFramework(s.db.QueryRowContext(ctx,
-		`SELECT name, description, control_ids FROM frameworks WHERE name_key = ?`, strings.ToLower(name)))
+		`SELECT name, description, control_ids FROM frameworks WHERE name_key = $1`, strings.ToLower(name)))
 	if errors.Is(err, sql.ErrNoRows) {
 		return hub.Framework{}, hub.ErrNotFound
 	}
@@ -73,13 +73,13 @@ func (s *FrameworkStore) Replace(ctx context.Context, framework hub.Framework) e
 		return err
 	}
 	result, err := s.db.ExecContext(ctx,
-		`UPDATE frameworks SET description = ?, control_ids = ?, updated_at = ? WHERE name_key = ?`,
+		`UPDATE frameworks SET description = $1, control_ids = $2, updated_at = $3 WHERE name_key = $4`,
 		framework.Description, string(controlIDs), time.Now().UnixMilli(), strings.ToLower(framework.Name))
 	return changedOne(result, err, hub.ErrNotFound)
 }
 
 func (s *FrameworkStore) Delete(ctx context.Context, name string) error {
-	result, err := s.db.ExecContext(ctx, `DELETE FROM frameworks WHERE name_key = ?`, strings.ToLower(name))
+	result, err := s.db.ExecContext(ctx, `DELETE FROM frameworks WHERE name_key = $1`, strings.ToLower(name))
 	return changedOne(result, err, hub.ErrNotFound)
 }
 
