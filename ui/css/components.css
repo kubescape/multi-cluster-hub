@@ -37,6 +37,14 @@ tr.clickable:hover { background: #f4f2fc; }
 .badge-stale { background: #fcf3d8; color: #9c7607; }
 .badge-disconnected { background: #fbe4e7; color: var(--bad); }
 
+.badge-custom {
+  background: #ece8fd;
+  color: var(--accent-dark);
+  text-transform: none;
+  letter-spacing: normal;
+  font-weight: 500;
+}
+
 .badge-stale-data {
   background: #fcf3d8;
   color: #9c7607;
@@ -209,7 +217,8 @@ tr.clickable:hover { background: #f4f2fc; }
   color: var(--muted);
   margin: 10px 0;
 }
-.modal-label input {
+.modal-label input,
+.modal-label textarea {
   font: inherit;
   font-size: 14px;
   padding: 8px 10px;

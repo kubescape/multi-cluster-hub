@@ -1,0 +1,46 @@
+/* Kubescape Hub — Frameworks page: the list and the control picker of the framework dialog. */
+
+.header-actions { display: flex; gap: 8px; }
+
+.fw-desc {
+  max-width: 420px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: var(--muted);
+}
+.fw-actions { white-space: nowrap; text-align: right; }
+#frameworks-note { margin: 0 0 12px; }
+
+.modal-label textarea { resize: vertical; }
+
+.control-tools { display: flex; gap: 12px; align-items: center; }
+.control-tools input[type="search"] { flex: 1; }
+.control-tools label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.control-list {
+  height: 45vh;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 0;
+}
+.control-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 4px 10px;
+  font-size: 13px;
+  color: var(--text);
+  cursor: pointer;
+}
+.control-row:hover { background: #f4f2fc; }
+.control-row code { min-width: 58px; }
+.control-row .sev { min-width: 64px; }

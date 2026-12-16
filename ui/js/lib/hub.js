@@ -18,13 +18,14 @@ function setHubToken(token) {
 
 /* Sends a request with the given hub token, if any, and returns the answer as text, or as
  * { status, text } with withStatus. Paths are relative, so the UI also works when the hub is
- * under a path prefix. An error has the status and the body. */
+ * under a path prefix. An error has the status and the body. A body that is a file the user
+ * picked goes as it is, unread; any other body goes as JSON. */
 function send(method, path, body, token, withStatus) {
   var options = { method: method, headers: {} };
   if (token) options.headers["Authorization"] = "Bearer " + token;
   if (body !== undefined) {
     options.headers["Content-Type"] = "application/json";
-    options.body = JSON.stringify(body);
+    options.body = body instanceof Blob ? body : JSON.stringify(body);
   }
   return fetch(path, options).then(function (response) {
     return response.text().then(function (text) {

@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kubescape Hub</title>
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/components.css">
+<link rel="stylesheet" href="css/frameworks.css">
+</head>
+<body data-page="frameworks">
+
+<aside class="sidebar">
+  <div class="brand">
+    <!-- inline shield logo -->
+    <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true">
+      <path d="M12 2 L21 5.5 V11 C21 16.5 17.3 20.6 12 22 C6.7 20.6 3 16.5 3 11 V5.5 Z"
+            fill="#7c6bf2"/>
+      <path d="M8.2 11.8 L11 14.6 L16 9" fill="none" stroke="#fff"
+            stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <div>
+      <div class="brand-name">Kubescape Hub</div>
+      <div class="brand-sub">multi-cluster data plane</div>
+    </div>
+  </div>
+
+  <nav>
+    <a href="./" data-nav="clusters">Clusters</a>
+    <a href="vulnerabilities.html" data-nav="vulnerabilities">Vulnerabilities</a>
+    <a href="compliance.html" data-nav="compliance">Compliance</a>
+    <a href="frameworks.html" data-nav="frameworks">Frameworks</a>
+    <a href="workload.html" data-nav="workload">Workload detail</a>
+    <a href="api.html" data-nav="api">REST API</a>
+    <a href="settings.html" data-nav="settings">Settings</a>
+  </nav>
+
+  <div class="sidebar-links">
+    <a href="https://github.com/kubescape/kubescape" target="_blank" rel="noopener noreferrer">Kubescape on GitHub &#8599;</a>
+    <a href="https://kubescape.io/docs/" target="_blank" rel="noopener noreferrer">Kubescape docs &#8599;</a>
+  </div>
+
+  <div class="sidebar-footer">
+    <span class="dot dot-ok"></span> hub: read-only view<br>
+    single tenant &middot; latest state only
+  </div>
+</aside>
+
+<main class="content">
+
+  <div class="toolbar" id="toolbar">
+    <button class="btn" id="refresh-now" title="Load the data of this page again">&#8635; Refresh</button>
+    <label id="refresh-label">Auto refresh
+      <select id="refresh-interval">
+        <option value="0">Off</option>
+        <option value="5">5s</option>
+        <option value="10">10s</option>
+        <option value="30">30s</option>
+        <option value="60">1m</option>
+        <option value="300">5m</option>
+      </select>
+    </label>
+  </div>
+
+  <section class="page">
+    <header class="page-header">
+      <div>
+        <h1>Frameworks</h1>
+        <p class="data-asof" id="frameworks-asof"></p>
+      </div>
+      <div class="header-actions">
+        <button class="btn" id="framework-import">Import&hellip;</button>
+        <button class="btn btn-primary" id="framework-new">New framework</button>
+      </div>
+    </header>
+    <p class="hint">The frameworks the <a href="compliance.html">Compliance</a> page scores.
+      Bundled ones come with this hub's image<span id="frameworks-version"></span> and cannot change.
+      A custom framework is a list of controls, scored from the scans the hub already has.
+      It hides a bundled framework of the same name.</p>
+    <p class="saved-note hidden" id="frameworks-note"></p>
+    <div id="frameworks-table-wrap"></div>
+  </section>
+
+</main>
+
+<!-- ===================== Create or edit a custom framework ===================== -->
+<div class="modal-backdrop hidden" id="modal-framework" data-stay-open>
+  <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="framework-dialog-title">
+    <h2 id="framework-dialog-title">New framework</h2>
+    <form id="framework-form">
+      <label class="modal-label">Name
+        <input type="text" id="framework-name" maxlength="100" autocomplete="off">
+      </label>
+      <label class="modal-label">Description
+        <textarea id="framework-description" rows="2" maxlength="1000"></textarea>
+      </label>
+      <div class="modal-label">
+        <span>Controls <span id="framework-control-count"></span></span>
+        <div class="control-tools">
+          <input type="search" id="framework-control-search" placeholder="Filter by ID, name or severity" autocomplete="off">
+          <label><input type="checkbox" id="framework-selected-only"> Selected only</label>
+        </div>
+        <div class="control-list" id="framework-control-list"></div>
+      </div>
+      <p class="form-error hidden" id="framework-error"></p>
+      <div class="modal-actions">
+        <button class="btn" type="button" data-close-modal>Cancel</button>
+        <button class="btn btn-primary" type="submit" id="framework-submit">Save</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ===================== Import a Kubescape framework file ===================== -->
+<div class="modal-backdrop hidden" id="modal-import">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="import-dialog-title">
+    <h2 id="import-dialog-title">Import a framework</h2>
+    <p>Pick a Kubescape framework JSON file, such as one of regolibrary's <code>frameworks/*.json</code>
+      or one the Kubescape CLI downloaded. The hub keeps its name, description and control IDs.
+      Controls the hub does not know are kept and listed.</p>
+    <form id="import-form">
+      <label class="modal-label">File
+        <input type="file" id="import-file" accept=".json,application/json">
+      </label>
+      <p class="form-error hidden" id="import-error"></p>
+      <div class="modal-actions">
+        <button class="btn" type="button" data-close-modal>Cancel</button>
+        <button class="btn btn-primary" type="submit" id="import-submit">Import</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ===================== Delete a custom framework ===================== -->
+<div class="modal-backdrop hidden" id="modal-delete-framework">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="delete-framework-title">
+    <h2 id="delete-framework-title">Delete framework</h2>
+    <p id="delete-framework-text"></p>
+    <p class="form-error hidden" id="delete-framework-error"></p>
+    <div class="modal-actions">
+      <button class="btn" type="button" data-close-modal>Cancel</button>
+      <button class="btn btn-danger" type="button" id="delete-framework-confirm">Delete</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== Hub token dialog (last, so it opens above the others) ===================== -->
+<div class="modal-backdrop hidden" id="modal-token" data-stay-open>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-token-title">
+    <h2 id="modal-token-title">Hub token</h2>
+    <p id="token-dialog-intro"></p>
+    <form id="token-dialog-form">
+      <label class="modal-label">Token
+        <input type="password" id="token-dialog-input" autocomplete="off">
+      </label>
+      <p class="form-error hidden" id="token-dialog-error"></p>
+      <div class="modal-actions">
+        <button class="btn hidden" type="button" id="token-dialog-generate">Generate</button>
+        <button class="btn btn-primary" type="submit" id="token-dialog-submit">Continue</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script src="js/lib/util.js"></script>
+<script src="js/lib/hub.js"></script>
+<script src="js/lib/page.js"></script>
+<script src="js/pages/frameworks.js"></script>
+</body>
+</html>

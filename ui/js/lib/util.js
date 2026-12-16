@@ -132,6 +132,10 @@ function fmtScore(score) {
   return Number(score.toFixed(1)) + "%";
 }
 
+function customBadge() {
+  return '<span class="badge badge-custom" title="Made in this hub, not bundled">custom</span>';
+}
+
 function scoreCellClass(score) {
   if (score === null || score === undefined) return "score-na";
   if (score >= 80) return "score-good";

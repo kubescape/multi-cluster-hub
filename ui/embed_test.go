@@ -40,7 +40,7 @@ func pages(t *testing.T) map[string]string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(names) != 6 {
+	if len(names) != 7 {
 		t.Fatalf("found pages %v, want one per view", names)
 	}
 	contents := map[string]string{}

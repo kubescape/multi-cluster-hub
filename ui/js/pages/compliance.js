@@ -34,6 +34,8 @@ function loadCompliance() {
   ]).then(function (answers) {
     if (load !== complianceLoads) return;
     var names = answers[3].items.map(function (f) { return f.name; });
+    var custom = {};
+    answers[3].items.forEach(function (f) { if (f.custom) custom[f.name] = true; });
     var kept = shownFrameworks.filter(function (name) { return names.indexOf(name) >= 0; });
     if (kept.length !== shownFrameworks.length) {
       // A picked framework is gone from the hub: drop it and ask again.
@@ -46,7 +48,7 @@ function loadCompliance() {
     complianceFilterNames.forEach(function (name) {
       fillSelect("#compliance-filter-" + name, answers[1][name + "s"], complianceFilters[name]);
     });
-    showFrameworkPicker(names);
+    showFrameworkPicker(names, custom);
     showComplianceTable(answers[2].items, answers[0].items, complianceQuery());
   }).catch(function (err) {
     if (load !== complianceLoads) return;
@@ -55,14 +57,14 @@ function loadCompliance() {
   });
 }
 
-function showFrameworkPicker(names) {
+function showFrameworkPicker(names, custom) {
   $("#framework-picker-summary").textContent = shownFrameworks.length
     ? shownFrameworks.length + " of " + names.length + " frameworks"
     : "All frameworks";
   $("#framework-picker-list").innerHTML = names.map(function (name) {
     var checked = !shownFrameworks.length || shownFrameworks.indexOf(name) >= 0;
     return '<label><input type="checkbox" value="' + esc(name) + '"' +
-      (checked ? " checked" : "") + "> " + esc(name) + "</label>";
+      (checked ? " checked" : "") + "> " + esc(name) + (custom[name] ? " " + customBadge() : "") + "</label>";
   }).join("");
 }
 
@@ -78,13 +80,17 @@ function showComplianceTable(rows, clusters, filtered) {
   var clusterByName = {};
   clusters.forEach(function (cluster) { clusterByName[cluster.name] = cluster; });
   var frameworks = [];
+  var custom = {};
   rows.forEach(function (row) {
     row.frameworks.forEach(function (framework) {
       if (frameworks.indexOf(framework.name) < 0) frameworks.push(framework.name);
+      if (framework.custom) custom[framework.name] = true;
     });
   });
   wrap.innerHTML = "<table><thead><tr><th>Cluster</th>" +
-    frameworks.map(function (name) { return "<th>" + esc(name) + "</th>"; }).join("") +
+    frameworks.map(function (name) {
+      return "<th>" + esc(name) + (custom[name] ? " " + customBadge() : "") + "</th>";
+    }).join("") +
     "<th>Data as of</th></tr></thead><tbody>" +
     rows.map(function (row) {
       var cluster = clusterByName[row.cluster];
