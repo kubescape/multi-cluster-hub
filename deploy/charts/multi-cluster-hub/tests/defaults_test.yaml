@@ -22,7 +22,7 @@ tests:
       replicaCount: 2
     asserts:
       - failedTemplate:
-          errorMessage: "replicaCount: SQLite allows exactly one hub replica"
+          errorMessage: "replicaCount: SQLite allows exactly one hub replica; set postgres.host or postgres.bundled.enabled for more"
 
   - it: mounts the plain config and the secret config from separate objects, where the hub looks
     template: deployment.yaml
@@ -116,7 +116,7 @@ tests:
           path: spec.template.spec.containers[0].env
           content:
             name: AWS_ACCESS_KEY_ID
-            valueFrom: {secretKeyRef: {name: hub-multi-cluster-hub-secret, key: accessKey}}
+            valueFrom: {secretKeyRef: {name: hub-multi-cluster-hub-credentials, key: accessKey}}
         documentIndex: 0
       - equal:
           path: spec.ports

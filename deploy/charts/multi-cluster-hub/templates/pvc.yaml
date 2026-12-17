@@ -1,4 +1,14 @@
-{{- range $name, $persistence := dict "data" .Values.persistence "seaweedfs-data" .Values.seaweedfs.persistence }}
+{{- $claims := dict }}
+{{- if include "hub.usesSQLite" . }}
+{{- $_ := set $claims "data" .Values.persistence }}
+{{- end }}
+{{- if .Values.postgres.bundled.enabled }}
+{{- $_ := set $claims "postgres-data" .Values.postgres.bundled.persistence }}
+{{- end }}
+{{- if .Values.seaweedfs.enabled }}
+{{- $_ := set $claims "seaweedfs-data" .Values.seaweedfs.persistence }}
+{{- end }}
+{{- range $name, $persistence := $claims }}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim

@@ -35,10 +35,25 @@ type Options struct {
 	// Without an access key the requests are not signed.
 	AccessKey string
 	SecretKey string
+	// PathStyle puts the bucket in the path instead of the host name. Nil means
+	// path style with an endpoint and the host name on AWS S3.
+	PathStyle *bool
 }
 
 // Open returns the store on a bucket, which must exist: the hub does not create it.
 func Open(ctx context.Context, opts Options) (*Store, error) {
+	client := s3.New(clientOptions(opts))
+	if _, err := client.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: &opts.Bucket}); err != nil {
+		var missing *types.NotFound
+		if errors.As(err, &missing) {
+			return nil, fmt.Errorf("bucket %q does not exist; create it before the hub starts", opts.Bucket)
+		}
+		return nil, fmt.Errorf("bucket %q: %w", opts.Bucket, err)
+	}
+	return &Store{client: client, bucket: opts.Bucket, pageSize: maxPageSize}, nil
+}
+
+func clientOptions(opts Options) s3.Options {
 	options := s3.Options{
 		Region:      opts.Region,
 		Credentials: aws.AnonymousCredentials{},
@@ -56,15 +71,10 @@ func Open(ctx context.Context, opts Options) (*Store, error) {
 		// A store behind one address has no host name per bucket.
 		options.UsePathStyle = true
 	}
-	client := s3.New(options)
-	if _, err := client.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: &opts.Bucket}); err != nil {
-		var missing *types.NotFound
-		if errors.As(err, &missing) {
-			return nil, fmt.Errorf("bucket %q does not exist; create it before the hub starts", opts.Bucket)
-		}
-		return nil, fmt.Errorf("bucket %q: %w", opts.Bucket, err)
+	if opts.PathStyle != nil {
+		options.UsePathStyle = *opts.PathStyle
 	}
-	return &Store{client: client, bucket: opts.Bucket, pageSize: maxPageSize}, nil
+	return options
 }
 
 func (s *Store) Put(ctx context.Context, key hub.ObjectKey, object []byte) (string, error) {

@@ -1,3 +1,4 @@
+{{- if .Values.seaweedfs.enabled -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -38,12 +39,12 @@ spec:
             - name: AWS_ACCESS_KEY_ID
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "hub.secretName" . }}
+                  name: {{ include "hub.credentialsName" . }}
                   key: accessKey
             - name: AWS_SECRET_ACCESS_KEY
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "hub.secretName" . }}
+                  name: {{ include "hub.credentialsName" . }}
                   key: secretKey
           ports:
             - name: s3
@@ -82,3 +83,4 @@ spec:
     - name: s3
       port: 8333
       targetPort: s3
+{{- end }}

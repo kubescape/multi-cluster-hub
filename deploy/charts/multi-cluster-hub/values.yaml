@@ -11,6 +11,7 @@ image:
 imagePullSecrets: []
 
 # SQLite allows exactly one hub process, so the chart refuses any other count.
+# With Postgres (postgres.host or postgres.bundled.enabled) any count works.
 replicaCount: 1
 
 # The hub's plain config file. The chart sets listenAddress, databasePath and objectStore itself.
@@ -36,26 +37,72 @@ hubToken:
   value: ""
   # With initial=value: the first user must change the token.
   mustChange: false
+  # The image of this Job and of the secrets Job. Any image with sh, curl, sed and base64 does.
+  image:
+    repository: docker.io/curlimages/curl
+    tag: "8.23.0"
+    pullPolicy: IfNotPresent
 
-# The name of a Secret to use instead of the one the chart makes. It must hold:
+# Without existingSecret, a Job of the release generates the SeaweedFS keys, the bundled Postgres
+# user and password, and the first hub token, each only when it is missing, in the release's
+# Secret named ...-credentials. Helm does not own it: upgrades keep it, and so does uninstall.
+# The same Job writes the hub's secret config.
+#
+# The name of a Secret to use instead of the ones the chart makes. It must hold:
 #   config.json: the hub's secret config (see configuration/secret-config.json),
-#     with the object store keys;
-#   accessKey and secretKey: the same object store keys, for the bundled SeaweedFS.
+#     with the object store keys and, with Postgres, postgres.password;
+#   accessKey and secretKey: the same object store keys, with the bundled SeaweedFS;
+#   postgresPassword: the same Postgres password, with the bundled Postgres.
 # hubToken is then ignored: the first visitor of the UI sets the token.
 existingSecret: ""
 
-# The volume of the SQLite database.
+# The volume of the SQLite database. Unused with Postgres.
 persistence:
   size: 1Gi
   # Empty: the cluster's default storage class.
   storageClass: ""
 
+# The hub's database is SQLite unless one of the two below is set.
+postgres:
+  # Your own Postgres server: setting host turns it on.
+  host: ""
+  port: 5432
+  database: hub
+  user: hub
+  # A libpq sslmode, such as require or verify-full. Empty: prefer.
+  sslMode: ""
+  # The chart puts it in its Secret. With existingSecret, that Secret holds it instead.
+  password: ""
+  # A Postgres server that the chart runs, with a generated password. Not with host.
+  bundled:
+    enabled: false
+    image:
+      repository: docker.io/library/postgres
+      tag: "18.7-alpine"
+      pullPolicy: IfNotPresent
+    persistence:
+      size: 8Gi
+      storageClass: ""
+    resources: {}
+
 objectStore:
   bucket: kubescape-hub
   region: us-east-1
+  # The settings below are for your own store, with seaweedfs.enabled=false.
+  # The bucket must exist before the install: the hub checks it at start and does not create it.
+  # The address of an S3-compatible store. Empty: AWS S3.
+  endpoint: ""
+  # true puts the bucket in the path, false in the host name.
+  # Empty: path style with an endpoint, host names on AWS S3.
+  pathStyle: ""
+  # Both or neither. Without keys the hub's requests are not signed.
+  accessKey: ""
+  secretKey: ""
 
 # The bundled SeaweedFS store. A Job of the release creates the bucket in it.
 seaweedfs:
+  # false: the hub uses the store of the objectStore settings, and the chart creates no bucket.
+  enabled: true
   image:
     repository: docker.io/chrislusf/seaweedfs
     tag: "4.57"

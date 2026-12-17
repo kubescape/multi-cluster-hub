@@ -101,6 +101,7 @@ func main() {
 		Bucket:    cfg.ObjectStore.Bucket,
 		AccessKey: secrets.ObjectStore.AccessKey,
 		SecretKey: secrets.ObjectStore.SecretKey,
+		PathStyle: cfg.ObjectStore.PathStyle,
 	})
 	if err != nil {
 		logger.L().Fatal("open the object store", helpers.Error(err))

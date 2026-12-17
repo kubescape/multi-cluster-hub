@@ -20,9 +20,15 @@ The hub has no token until the first visitor of the UI sets it: do so before the
 {{- else if eq .Values.hubToken.initial "generate" }}
 
 Sign in with the generated hub token. The hub asks you to change it at the first sign-in:
-  kubectl get secret -n {{ .Release.Namespace }} {{ include "hub.secretName" . }} -o jsonpath='{.data.initialHubToken}' | base64 -d; echo
+  kubectl get secret -n {{ .Release.Namespace }} {{ include "hub.credentialsName" . }} -o jsonpath='{.data.initialHubToken}' | base64 -d; echo
 It works only until it is changed, or if the hub already had a token.
 {{- else if eq .Values.hubToken.initial "firstVisitor" }}
 
 The hub has no token yet. The first visitor of the UI sets it: do so before the hub is reachable by others.
+{{- end }}
+{{- if and (not .Values.existingSecret) (include "hub.generated" .) }}
+
+The generated credentials are in the Secret {{ include "hub.credentialsName" . }}. Uninstall keeps it, so a
+reinstall gets the same ones. To remove everything after an uninstall:
+  kubectl delete secret -n {{ .Release.Namespace }} {{ include "hub.credentialsName" . }}
 {{- end }}

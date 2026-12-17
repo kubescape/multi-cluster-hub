@@ -1,3 +1,4 @@
+{{- if .Values.seaweedfs.enabled }}
 {{- /*
 Not a hook: Helm runs post-install hooks only after the release is ready with --wait,
 and the hub is not ready before its bucket exists. The name holds the revision, so an
@@ -48,3 +49,4 @@ spec:
             {{- include "hub.objectStoreEnv" . | nindent 12 }}
           securityContext:
             {{- include "hub.restrictedContainer" . | nindent 12 }}
+{{- end }}

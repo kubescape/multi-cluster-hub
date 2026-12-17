@@ -11,8 +11,33 @@
 {{- printf "%s-seaweedfs" (include "hub.fullname" .) | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 
+{{/* The Secret with the hub's secret config. Without existingSecret, the secrets Job writes it. */}}
 {{- define "hub.secretName" -}}
 {{- .Values.existingSecret | default (printf "%s-secret" (include "hub.fullname" .)) -}}
+{{- end -}}
+
+{{/* The Secret with the generated credentials. Without existingSecret, the secrets Job creates it and uninstall keeps it. */}}
+{{- define "hub.credentialsName" -}}
+{{- .Values.existingSecret | default (printf "%s-credentials" (include "hub.fullname" .)) -}}
+{{- end -}}
+
+{{/* The release's own Secret with the values the secrets Job needs. */}}
+{{- define "hub.valuesSecretName" -}}
+{{- printf "%s-values" (include "hub.fullname" .) -}}
+{{- end -}}
+
+{{/* The credentials the secrets Job generates when missing, as key:length. */}}
+{{- define "hub.generated" -}}
+{{- $keys := list }}
+{{- if .Values.seaweedfs.enabled }}{{ $keys = concat $keys (list "accessKey:20" "secretKey:40") }}{{ end }}
+{{- if .Values.postgres.bundled.enabled }}{{ $keys = append $keys "postgresPassword:32" }}{{ end }}
+{{- if eq .Values.hubToken.initial "generate" }}{{ $keys = append $keys "initialHubToken:32" }}{{ end }}
+{{- join " " $keys -}}
+{{- end -}}
+
+{{/* In the hub's secret config, the place of a generated credential. The secrets Job replaces it. */}}
+{{- define "hub.placeholder" -}}
+{{- printf "@@generated:%s@@" . -}}
 {{- end -}}
 
 {{- define "hub.labels" -}}
@@ -43,18 +68,61 @@ app.kubernetes.io/component: {{ .component }}
 {{- printf "http://%s:8333" (include "hub.seaweedfsName" .) -}}
 {{- end -}}
 
+{{/* "true" when the hub's database is SQLite: neither postgres.host nor postgres.bundled.enabled is set. Empty otherwise. */}}
+{{- define "hub.usesSQLite" -}}
+{{- if and (not .Values.postgres.host) (not .Values.postgres.bundled.enabled) }}true{{ end -}}
+{{- end -}}
+
+{{- define "hub.postgresName" -}}
+{{- printf "%s-postgres" (include "hub.fullname" .) | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+
+{{- define "hub.postgresImage" -}}
+{{- printf "%s:%s" .Values.postgres.bundled.image.repository .Values.postgres.bundled.image.tag -}}
+{{- end -}}
+
+{{/* The settings the chart refuses, with the reason. */}}
+{{- define "hub.validate" -}}
+{{- if and .Values.postgres.host .Values.postgres.bundled.enabled }}
+{{- fail "postgres: set host for your own server or bundled.enabled for the chart's, not both" }}
+{{- end }}
+{{- if lt (int .Values.replicaCount) 1 }}
+{{- fail "replicaCount: at least one hub replica" }}
+{{- end }}
+{{- if and (ne (int .Values.replicaCount) 1) (include "hub.usesSQLite" .) }}
+{{- fail "replicaCount: SQLite allows exactly one hub replica; set postgres.host or postgres.bundled.enabled for more" }}
+{{- end }}
+{{- if not (or (kindIs "bool" .Values.objectStore.pathStyle) (eq (toString .Values.objectStore.pathStyle) "")) }}
+{{- fail "objectStore.pathStyle: true, false, or empty for the hub's choice" }}
+{{- end }}
+{{- end -}}
+
 {{/* The hub's plain config file. */}}
 {{- define "hub.config" -}}
-{{- dict
+{{- $store := dict "endpoint" .Values.objectStore.endpoint "region" .Values.objectStore.region "bucket" .Values.objectStore.bucket }}
+{{- if .Values.seaweedfs.enabled }}
+{{- $_ := set $store "endpoint" (include "hub.objectStoreEndpoint" .) }}
+{{- end }}
+{{- if kindIs "bool" .Values.objectStore.pathStyle }}
+{{- $_ := set $store "pathStyle" .Values.objectStore.pathStyle }}
+{{- end }}
+{{- $config := dict
   "listenAddress" ":8080"
   "externalAddress" (include "hub.externalAddress" .)
   "databasePath" "/data/hub.db"
-  "objectStore" (dict "endpoint" (include "hub.objectStoreEndpoint" .) "region" .Values.objectStore.region "bucket" .Values.objectStore.bucket)
+  "objectStore" $store
   "reconcileInterval" .Values.config.reconcileInterval
   "metricsWithoutToken" .Values.config.metricsWithoutToken
   "logLevel" .Values.config.logLevel
   "loggerName" .Values.config.loggerName
-| toPrettyJson -}}
+}}
+{{- $pg := .Values.postgres }}
+{{- if $pg.bundled.enabled }}
+{{- $_ := set $config "postgres" (dict "host" (include "hub.postgresName" .) "port" 5432 "database" $pg.database "user" $pg.user "sslMode" "disable") }}
+{{- else if $pg.host }}
+{{- $_ := set $config "postgres" (dict "host" $pg.host "port" (int $pg.port) "database" $pg.database "user" $pg.user "sslMode" $pg.sslMode) }}
+{{- end }}
+{{- $config | toPrettyJson -}}
 {{- end -}}
 
 {{/* The configured external address, else the one of the ingress, else empty. */}}
@@ -71,12 +139,12 @@ app.kubernetes.io/component: {{ .component }}
 - name: ACCESS_KEY
   valueFrom:
     secretKeyRef:
-      name: {{ include "hub.secretName" . }}
+      name: {{ include "hub.credentialsName" . }}
       key: accessKey
 - name: SECRET_KEY
   valueFrom:
     secretKeyRef:
-      name: {{ include "hub.secretName" . }}
+      name: {{ include "hub.credentialsName" . }}
       key: secretKey
 - name: BUCKET_URL
   value: {{ printf "%s/%s" (include "hub.objectStoreEndpoint" .) .Values.objectStore.bucket | quote }}

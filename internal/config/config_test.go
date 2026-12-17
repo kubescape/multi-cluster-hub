@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -58,6 +59,12 @@ func TestLoad(t *testing.T) {
 			content: `{"postgres": {"host": "db", "port": 6432, "database": "hub", "user": "hub"}, ` + bucket + `}`,
 			want:    withPostgres(defaults, Postgres{Host: "db", Port: 6432, Database: "hub", User: "hub"}),
 		},
+		{
+			name:    "path style off",
+			content: `{"objectStore": {"bucket": "hub", "endpoint": "https://s3.example.com", "pathStyle": false}}`,
+			want:    withObjectStore(defaults, ObjectStore{Endpoint: "https://s3.example.com", Region: "us-east-1", Bucket: "hub", PathStyle: new(false)}),
+		},
+		{name: "path style that is not a boolean", content: `{"objectStore": {"bucket": "hub", "pathStyle": "yes"}}`, wantErr: true},
 		{name: "postgres without a host", content: `{"postgres": {"database": "hub", "user": "hub"}, ` + bucket + `}`, wantErr: true},
 		{name: "postgres without a database", content: `{"postgres": {"host": "db", "user": "hub"}, ` + bucket + `}`, wantErr: true},
 		{name: "postgres without a user", content: `{"postgres": {"host": "db", "database": "hub"}, ` + bucket + `}`, wantErr: true},
@@ -75,11 +82,16 @@ func TestLoad(t *testing.T) {
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("Load() error = %v, wantErr %v", err, tt.wantErr)
 			}
-			if cfg != tt.want {
+			if !reflect.DeepEqual(cfg, tt.want) {
 				t.Errorf("Load() = %+v, want %+v", cfg, tt.want)
 			}
 		})
 	}
+}
+
+func withObjectStore(cfg Config, store ObjectStore) Config {
+	cfg.ObjectStore = store
+	return cfg
 }
 
 func withPostgres(cfg Config, postgres Postgres) Config {

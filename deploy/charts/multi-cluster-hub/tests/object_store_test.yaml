@@ -1,0 +1,113 @@
+suite: an external object store
+release:
+  name: hub
+  namespace: hub
+templates:
+  - bucket-job.yaml
+  - configmap.yaml
+  - deployment.yaml
+  - pvc.yaml
+  - seaweedfs.yaml
+  - secret.yaml
+  - token-job.yaml
+set:
+  seaweedfs:
+    enabled: false
+tests:
+  - it: installs no store and creates no bucket
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: seaweedfs.yaml
+      - hasDocuments:
+          count: 0
+        template: bucket-job.yaml
+
+  - it: keeps only the SQLite claim
+    template: pvc.yaml
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: metadata.name
+          value: hub-multi-cluster-hub-data
+
+  - it: starts the hub without waiting for a bucket, which the hub checks itself
+    template: deployment.yaml
+    asserts:
+      - notExists:
+          path: spec.template.spec.initContainers
+
+  - it: means AWS S3 without an endpoint
+    template: configmap.yaml
+    set:
+      objectStore:
+        bucket: my-bucket
+        region: eu-west-1
+    asserts:
+      - matchRegex:
+          path: data["config.json"]
+          pattern: '"objectStore": \{\s*"bucket": "my-bucket",\s*"endpoint": "",\s*"region": "eu-west-1"\s*\}'
+
+  - it: takes an endpoint and forced addressing
+    template: configmap.yaml
+    set:
+      objectStore:
+        endpoint: https://s3.example.com
+        pathStyle: true
+    asserts:
+      - matchRegex:
+          path: data["config.json"]
+          pattern: '"endpoint": "https://s3.example.com",\s*"pathStyle": true,'
+
+  - it: puts the given keys in the secret config, and no SeaweedFS keys
+    template: secret.yaml
+    set:
+      objectStore:
+        accessKey: AKIAEXAMPLE
+        secretKey: secret-example
+    asserts:
+      - equal:
+          path: data["config.json"]
+          # base64 of '{"objectStore":{"accessKey":"AKIAEXAMPLE","secretKey":"secret-example"}}'
+          value: eyJvYmplY3RTdG9yZSI6eyJhY2Nlc3NLZXkiOiJBS0lBRVhBTVBMRSIsInNlY3JldEtleSI6InNlY3JldC1leGFtcGxlIn19
+      - notExists:
+          path: data.accessKey
+      - notExists:
+          path: data.secretKey
+
+  - it: allows unsigned requests without keys
+    template: secret.yaml
+    asserts:
+      - equal:
+          path: data["config.json"]
+          # base64 of '{"objectStore":{"accessKey":"","secretKey":""}}'
+          value: eyJvYmplY3RTdG9yZSI6eyJhY2Nlc3NLZXkiOiIiLCJzZWNyZXRLZXkiOiIifX0=
+
+  - it: refuses one key without the other
+    template: secret.yaml
+    set:
+      objectStore:
+        accessKey: AKIAEXAMPLE
+    asserts:
+      - failedTemplate:
+          errorMessage: "objectStore: set both accessKey and secretKey, or neither for unsigned requests"
+
+  - it: refuses a path style that is not a boolean
+    template: deployment.yaml
+    set:
+      objectStore:
+        pathStyle: "yes"
+    asserts:
+      - failedTemplate:
+          errorMessage: "objectStore.pathStyle: true, false, or empty for the hub's choice"
+
+  - it: leaves pathStyle out by default, so the hub chooses
+    template: configmap.yaml
+    set:
+      seaweedfs:
+        enabled: true
+    asserts:
+      - notMatchRegex:
+          path: data["config.json"]
+          pattern: pathStyle

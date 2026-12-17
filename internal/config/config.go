@@ -72,6 +72,9 @@ type ObjectStore struct {
 	Region   string `json:"region"`
 	// Bucket must exist. The hub does not create it.
 	Bucket string `json:"bucket"`
+	// PathStyle puts the bucket in the path instead of the host name. Absent means
+	// path style with an endpoint and the host name on AWS S3.
+	PathStyle *bool `json:"pathStyle"`
 }
 
 // Postgres is a database on a Postgres server. Its password is in the secret config file.

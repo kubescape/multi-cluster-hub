@@ -109,6 +109,36 @@ func TestOpen(t *testing.T) {
 			t.Errorf("Open() error = %v, want one that says the bucket does not exist", err)
 		}
 	})
+
+	t.Run("path style forced on", func(t *testing.T) {
+		opts := options(bucket)
+		opts.PathStyle = new(true)
+		if _, err := Open(ctx, opts); err != nil {
+			t.Errorf("Open() with path style: %v", err)
+		}
+	})
+}
+
+func TestPathStyle(t *testing.T) {
+	tests := []struct {
+		name      string
+		endpoint  string
+		pathStyle *bool
+		want      bool
+	}{
+		{name: "AWS S3", want: false},
+		{name: "an endpoint", endpoint: "https://s3.example.com", want: true},
+		{name: "an endpoint, forced off", endpoint: "https://s3.example.com", pathStyle: new(false), want: false},
+		{name: "AWS S3, forced on", pathStyle: new(true), want: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := clientOptions(Options{Endpoint: tt.endpoint, Region: "us-east-1", PathStyle: tt.pathStyle}).UsePathStyle
+			if got != tt.want {
+				t.Errorf("UsePathStyle = %v, want %v", got, tt.want)
+			}
+		})
+	}
 }
 
 func options(bucket s3storetest.Bucket) Options {

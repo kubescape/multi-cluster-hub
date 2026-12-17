@@ -30,9 +30,8 @@ spec:
           type: RuntimeDefault
       containers:
         - name: set-token
-          # Any image with sh and curl does. This one is on the node already.
-          image: {{ include "hub.seaweedfsImage" . }}
-          imagePullPolicy: {{ .Values.seaweedfs.image.pullPolicy }}
+          image: {{ printf "%s:%s" .Values.hubToken.image.repository .Values.hubToken.image.tag }}
+          imagePullPolicy: {{ .Values.hubToken.image.pullPolicy }}
           # The token goes to curl on stdin, so it stays out of argv.
           # 204: set. 401: someone set a token between the GET and the PUT.
           command:
@@ -59,7 +58,8 @@ spec:
             - name: HUB_TOKEN
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "hub.secretName" . }}
+                  # A given token is in the values Secret, a generated one in the credentials.
+                  name: {{ eq .Values.hubToken.initial "value" | ternary (include "hub.valuesSecretName" .) (include "hub.credentialsName" .) }}
                   key: initialHubToken
             - name: MUST_CHANGE
               value: {{ or (eq .Values.hubToken.initial "generate") .Values.hubToken.mustChange | quote }}

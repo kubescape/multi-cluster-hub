@@ -5,23 +5,24 @@ release:
   revision: 3
 templates:
   - secret.yaml
+  - secrets-job.yaml
   - token-job.yaml
 tests:
-  - it: generates a token, outside the hub's secret config
-    template: secret.yaml
+  - it: has the secrets Job generate a token, outside the hub's secret config
     asserts:
-      - isKind:
-          of: Secret
-      - exists:
+      - notExists:
           path: data.initialHubToken
-      - exists:
-          path: data.accessKey
-      - exists:
-          path: data.secretKey
+        template: secret.yaml
       - matchRegex:
           path: data["config.json"]
           # base64 of '{"objectStore":'. The keys are sorted, so a token would come first.
           pattern: ^eyJvYmplY3RTdG9yZSI6
+        template: secret.yaml
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: GENERATE, value: "accessKey:20 secretKey:40 initialHubToken:32"}
+        template: secrets-job.yaml
+        documentIndex: 3
 
   - it: sets the generated token through the API, marked, by default
     template: token-job.yaml
@@ -36,7 +37,7 @@ tests:
           content: {name: HUB_URL, value: "http://hub-multi-cluster-hub:8080"}
       - contains:
           path: spec.template.spec.containers[0].env
-          content: {name: HUB_TOKEN, valueFrom: {secretKeyRef: {name: hub-multi-cluster-hub-secret, key: initialHubToken}}}
+          content: {name: HUB_TOKEN, valueFrom: {secretKeyRef: {name: hub-multi-cluster-hub-credentials, key: initialHubToken}}}
       - contains:
           path: spec.template.spec.containers[0].env
           content: {name: MUST_CHANGE, value: "true"}
@@ -57,6 +58,15 @@ tests:
           path: data.initialHubToken
           value: Z2l2ZW4tdG9rZW4tMDEyMzQ1Njc4OQ==
         template: secret.yaml
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: HUB_TOKEN, valueFrom: {secretKeyRef: {name: hub-multi-cluster-hub-values, key: initialHubToken}}}
+        template: token-job.yaml
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: GENERATE, value: "accessKey:20 secretKey:40"}
+        template: secrets-job.yaml
+        documentIndex: 3
       - matchRegex:
           path: data["config.json"]
           pattern: ^eyJvYmplY3RTdG9yZSI6
@@ -118,4 +128,24 @@ tests:
         template: secret.yaml
       - hasDocuments:
           count: 0
+        template: secrets-job.yaml
+      - hasDocuments:
+          count: 0
         template: token-job.yaml
+
+  - it: sets the token with the curl image by default
+    template: token-job.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: docker.io/curlimages/curl:8.23.0
+
+  - it: sets the token with the curl image without SeaweedFS too
+    template: token-job.yaml
+    set:
+      seaweedfs:
+        enabled: false
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: docker.io/curlimages/curl:8.23.0
