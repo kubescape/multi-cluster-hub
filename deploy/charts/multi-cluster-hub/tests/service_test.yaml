@@ -1,0 +1,38 @@
+suite: the hub's service
+release:
+  name: hub
+  namespace: hub
+templates:
+  - service.yaml
+tests:
+  - it: leaves the node port to Kubernetes by default
+    set:
+      service:
+        type: NodePort
+    asserts:
+      - equal:
+          path: spec.type
+          value: NodePort
+      - notExists:
+          path: spec.ports[0].nodePort
+
+  - it: sets the node port it is given
+    set:
+      service:
+        type: NodePort
+        nodePort: 30080
+    asserts:
+      - equal:
+          path: spec.ports[0].nodePort
+          value: 30080
+
+  - it: ignores the node port without type NodePort
+    set:
+      service:
+        nodePort: 30080
+    asserts:
+      - equal:
+          path: spec.type
+          value: ClusterIP
+      - notExists:
+          path: spec.ports[0].nodePort

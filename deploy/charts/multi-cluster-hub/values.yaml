@@ -115,6 +115,7 @@ seaweedfs:
 service:
   type: ClusterIP
   port: 8080
+  nodePort: ""
 
 # One host serves people (UI, API) and member clusters (service discovery, sync websocket).
 ingress:

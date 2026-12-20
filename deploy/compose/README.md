@@ -7,13 +7,11 @@ This directory runs the hub with compose, for a VM or any single host:
 - `hub-health`, which reports the hub's health;
 - Postgres, optionally.
 
-It works with `docker compose` and with `podman-compose`.
-
 ## Start
 
 1. In `config.json`, set `externalAddress` to the address member clusters reach,
    not `localhost`. The Settings page of the UI can change it later.
-2. Run `docker compose up -d` (or `podman-compose up -d`) in this directory.
+2. Run `docker compose up -d` in this directory.
 3. Open `http://<host>:8080/` and set the hub's token. A new hub has no token, and its
    first visitor sets one, so do this before others can reach the port.
 
@@ -68,7 +66,7 @@ path prefix" in the [main README](../../README.md).
 ## Why it looks this way
 
 - **The bucket is created by SeaweedFS's healthcheck,** not by a one-shot service.
-  podman 4 with podman-compose cannot start a service whose dependency has
+  Some compose implementations cannot start a service whose dependency has
   dependencies of its own, and `up` then hangs. For the same reason, no `depends_on`
   is more than one link deep.
 - **The hub's volume is `/home/nonroot`.** The image is distroless and runs as

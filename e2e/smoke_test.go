@@ -29,7 +29,7 @@ import (
 )
 
 var (
-	chart          = flag.String("chart", "../../helm-charts/charts/kubescape-operator", "path of the kubescape-operator chart to install")
+	chart          = flag.String("chart", "../../helm-charts/charts/kubescape-operator", "path of the kubescape-operator chart to install (empty: the released chart of the Helm repository kubescape)")
 	hubHost        = flag.String("hub-host", "", "local address the cluster reaches this machine at (default: the address this machine uses towards other hosts)")
 	connectTimeout = flag.Duration("connect-timeout", 6*time.Minute, "how long the member cluster may take to connect")
 	syncDebugLog   = flag.String("sync-debug-log", "", "file the hub appends every sync message to (default: the debug mode is off)")
@@ -82,23 +82,61 @@ func connectCluster(t *testing.T, hub *hubProcess) {
 
 func connectClusterWithKubescapeImage(t *testing.T, hub *hubProcess, image string) {
 	t.Helper()
+	installMember(t, hub.url, contextMember, image)
+	hub.waitConnected(t)
+}
+
+// member is a member cluster: its name on the hub, and the kubeconfig file that reaches it.
+type member struct {
+	name string
+	// kubeconfig empty: the current kube context.
+	kubeconfig string
+}
+
+// contextMember is the cluster of the current kube context, as most tests use it.
+var contextMember = member{name: clusterName}
+
+// command runs a tool, such as kubectl or helm, against the member cluster.
+func (m member) command(name string, args ...string) *exec.Cmd {
+	cmd := exec.Command(name, args...)
+	if m.kubeconfig != "" {
+		cmd.Env = append(os.Environ(), "KUBECONFIG="+m.kubeconfig)
+	}
+	return cmd
+}
+
+func (m member) kubectl(args ...string) string {
+	out, err := m.command("kubectl", args...).CombinedOutput()
+	if err != nil {
+		return "kubectl " + strings.Join(args, " ") + ": " + err.Error() + "\n" + string(out)
+	}
+	return string(out)
+}
+
+// installMember adds the member to the hub and runs the Helm command of the hub on it.
+// The end of the test uninstalls it and removes what Helm leaves behind.
+func installMember(t *testing.T, hubURL string, m member, image string) {
+	t.Helper()
 	for _, tool := range []string{"helm", "kubectl"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Fatalf("%s is needed: %v", tool, err)
 		}
 	}
-	chartPath, err := filepath.Abs(*chart)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(chartPath, "Chart.yaml")); err != nil {
-		t.Fatalf("-chart is not a chart: %v", err)
-	}
-	if exec.Command("helm", "status", release, "--namespace", namespace).Run() == nil {
-		t.Fatalf("the cluster already has a %q release in namespace %q, and the test would replace it", release, namespace)
+	if m.command("helm", "status", release, "--namespace", namespace).Run() == nil {
+		t.Fatalf("cluster %s already has a %q release in namespace %q, and the test would replace it", m.name, release, namespace)
 	}
 
-	command := localChart(t, addCluster(t, hub.url), chartPath)
+	command := addCluster(t, hubURL, m.name)
+	if *chart != "" {
+		chartPath, err := filepath.Abs(*chart)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(chartPath, "Chart.yaml")); err != nil {
+			t.Fatalf("-chart is not a chart: %v", err)
+		}
+		command = localChart(t, command, chartPath)
+	}
 	if image != "" {
 		colon := strings.LastIndex(image, ":")
 		if colon <= 0 || colon == len(image)-1 || !kubescapeImageReference.MatchString(image) {
@@ -107,18 +145,18 @@ func connectClusterWithKubescapeImage(t *testing.T, hub *hubProcess, image strin
 		repository, tag := image[:colon], image[colon+1:]
 		command += " --set-string kubescape.image.repository=" + repository + " --set-string kubescape.image.tag=" + tag
 	}
-	hadNamespace := exec.Command("kubectl", "get", "namespace", namespace).Run() == nil
-	crdsBefore := chartCRDs(t)
+	hadNamespace := m.command("kubectl", "get", "namespace", namespace).Run() == nil
+	crdsBefore := m.chartCRDs(t)
 	t.Cleanup(func() {
-		out, err := exec.Command("helm", "uninstall", release, "--namespace", namespace, "--wait", "--timeout", "3m").CombinedOutput()
+		out, err := m.command("helm", "uninstall", release, "--namespace", namespace, "--wait", "--timeout", "3m").CombinedOutput()
 		if err != nil {
-			t.Errorf("cannot uninstall the release: %v\n%s", err, out)
+			t.Errorf("cannot uninstall the release of cluster %s: %v\n%s", m.name, err, out)
 		}
 		var leftovers []string
 		if !hadNamespace {
 			leftovers = append(leftovers, "namespace/"+namespace)
 		}
-		for _, crd := range chartCRDs(t) {
+		for _, crd := range m.chartCRDs(t) {
 			if !slices.Contains(crdsBefore, crd) {
 				leftovers = append(leftovers, crd)
 			}
@@ -127,22 +165,21 @@ func connectClusterWithKubescapeImage(t *testing.T, hub *hubProcess, image strin
 			return
 		}
 		args := append([]string{"delete", "--ignore-not-found", "--timeout", "3m"}, leftovers...)
-		if out, err := exec.Command("kubectl", args...).CombinedOutput(); err != nil {
-			t.Errorf("cannot delete what the release left behind: %v\n%s", err, out)
+		if out, err := m.command("kubectl", args...).CombinedOutput(); err != nil {
+			t.Errorf("cannot delete what the release of cluster %s left behind: %v\n%s", m.name, err, out)
 		}
 	})
-	if out, err := exec.Command("sh", "-c", command).CombinedOutput(); err != nil {
-		t.Fatalf("the Helm command of the hub failed: %v\n%s", err, out)
+	if out, err := m.command("sh", "-c", command).CombinedOutput(); err != nil {
+		t.Fatalf("the Helm command of the hub failed on cluster %s: %v\n%s", m.name, err, out)
 	}
-	hub.waitConnected(t)
 }
 
 // chartCRDs lists the CRDs of the chart's API groups that the cluster has.
-func chartCRDs(t *testing.T) []string {
+func (m member) chartCRDs(t *testing.T) []string {
 	t.Helper()
-	out, err := exec.Command("kubectl", "get", "customresourcedefinitions", "--output", "name").Output()
+	out, err := m.command("kubectl", "get", "customresourcedefinitions", "--output", "name").Output()
 	if err != nil {
-		t.Fatalf("cannot list the CRDs of the cluster: %v", err)
+		t.Fatalf("cannot list the CRDs of cluster %s: %v", m.name, err)
 	}
 	var crds []string
 	for _, name := range strings.Fields(string(out)) {
@@ -335,20 +372,26 @@ func (h *hubProcess) stop() {
 
 func (h *hubProcess) waitConnected(t *testing.T) {
 	t.Helper()
+	waitMemberConnected(t, h.url, contextMember)
+}
+
+// waitMemberConnected waits until the hub at hubURL shows the member as Connected.
+func waitMemberConnected(t *testing.T, hubURL string, m member) {
+	t.Helper()
 	deadline := time.Now().Add(*connectTimeout)
-	for clusterStatus(h.url) != "Connected" {
+	for clusterStatus(hubURL, m.name) != "Connected" {
 		if time.Now().After(deadline) {
-			t.Log(kubectl("get", "pods", "--namespace", namespace, "--output", "wide"))
-			t.Log(kubectl("logs", "--namespace", namespace, "deployment/synchronizer", "--tail", "40"))
-			t.Fatalf("the cluster is not Connected after %s", *connectTimeout)
+			t.Log(m.kubectl("get", "pods", "--namespace", namespace, "--output", "wide"))
+			t.Log(m.kubectl("logs", "--namespace", namespace, "deployment/synchronizer", "--tail", "40"))
+			t.Fatalf("cluster %s is not Connected after %s", m.name, *connectTimeout)
 		}
 		time.Sleep(2 * time.Second)
 	}
 }
 
-// addCluster registers the member cluster and returns the Helm command of the hub.
-func addCluster(t *testing.T, hubURL string) string {
-	response, err := hubCall(http.MethodPost, hubURL+"/api/v1/clusters", `{"name": "`+clusterName+`"}`)
+// addCluster registers a member cluster and returns the Helm command of the hub.
+func addCluster(t *testing.T, hubURL, name string) string {
+	response, err := hubCall(http.MethodPost, hubURL+"/api/v1/clusters", `{"name": "`+name+`"}`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -375,8 +418,8 @@ func localChart(t *testing.T, command, chartPath string) string {
 	return strings.Replace(command, " "+chartName+" ", " "+quoted+" ", 1)
 }
 
-// clusterStatus returns the status the hub shows for the member cluster, or "".
-func clusterStatus(hubURL string) string {
+// clusterStatus returns the status the hub shows for the member cluster name, or "".
+func clusterStatus(hubURL, name string) string {
 	response, err := hubCall(http.MethodGet, hubURL+"/api/v1/clusters", "")
 	if err != nil {
 		return ""
@@ -392,17 +435,14 @@ func clusterStatus(hubURL string) string {
 		return ""
 	}
 	for _, cluster := range list.Items {
-		if cluster.Name == clusterName {
+		if cluster.Name == name {
 			return cluster.Status
 		}
 	}
 	return ""
 }
 
+// kubectl runs kubectl on the cluster of the current kube context.
 func kubectl(args ...string) string {
-	out, err := exec.Command("kubectl", args...).CombinedOutput()
-	if err != nil {
-		return "kubectl " + strings.Join(args, " ") + ": " + err.Error() + "\n" + string(out)
-	}
-	return string(out)
+	return contextMember.kubectl(args...)
 }

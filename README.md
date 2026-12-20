@@ -21,7 +21,7 @@ The hub keeps the objects of the member clusters in an S3 bucket, which must
 exist. Locally, [SeaweedFS](https://github.com/seaweedfs/seaweedfs) is enough:
 
 ```
-podman run -d --rm --name hub-test-s3 -p 127.0.0.1:8333:8333 docker.io/chrislusf/seaweedfs:4.57 server -s3
+docker run -d --rm --name hub-test-s3 -p 127.0.0.1:8333:8333 docker.io/chrislusf/seaweedfs:4.57 server -s3
 curl -X PUT http://127.0.0.1:8333/kubescape-hub
 go run ./cmd/multi-cluster-hub -config configuration/config.json -secret-config configuration/secret-config.json
 ```
