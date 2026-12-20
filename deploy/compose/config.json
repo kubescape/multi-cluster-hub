@@ -1,0 +1,13 @@
+{
+  "listenAddress": ":8080",
+  "externalAddress": "",
+  "databasePath": "hub.db",
+  "objectStore": {
+    "endpoint": "http://seaweedfs:8333",
+    "bucket": "kubescape-hub"
+  },
+  "reconcileInterval": "1h",
+  "metricsWithoutToken": false,
+  "logLevel": "info",
+  "loggerName": "zap"
+}

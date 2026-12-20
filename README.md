@@ -14,6 +14,9 @@ it catches up on what it missed. It turns away a synchronizer older than `v0.0.1
 
 ## Running the service
 
+To install the hub on one machine, use the compose bundle in
+[deploy/compose/](deploy/compose/README.md). The rest of this section runs it from source.
+
 The hub keeps the objects of the member clusters in an S3 bucket, which must
 exist. Locally, [SeaweedFS](https://github.com/seaweedfs/seaweedfs) is enough:
 
