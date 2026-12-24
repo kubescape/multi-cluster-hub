@@ -1,0 +1,796 @@
+{
+  "title": "Kubescape Hub",
+  "uid": "kubescape-hub",
+  "description": "Built on the Kubescape Hub's /metrics. Scrape it like any target (path /metrics, interval 1m is enough). /metrics needs the hub token as a bearer token: in Prometheus, set authorization.credentials_file in the scrape config to a file that holds the token. A hub with \"metricsWithoutToken\": true in its config file needs none. A token that must be changed gets 403 until it is replaced. Several hub replicas report the same values, so the panels take the maximum per cluster.",
+  "tags": ["kubescape"],
+  "editable": true,
+  "graphTooltip": 1,
+  "schemaVersion": 39,
+  "version": 1,
+  "time": { "from": "now-24h", "to": "now" },
+  "refresh": "1m",
+  "timezone": "",
+  "links": [],
+  "annotations": { "list": [] },
+  "templating": {
+    "list": [
+      {
+        "name": "datasource",
+        "label": "Data source",
+        "type": "datasource",
+        "query": "prometheus",
+        "current": {},
+        "hide": 0,
+        "refresh": 1,
+        "regex": "",
+        "options": []
+      },
+      {
+        "name": "cluster",
+        "label": "Cluster",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "${datasource}" },
+        "definition": "label_values(kubescape_hub_cluster_connected, cluster)",
+        "query": "label_values(kubescape_hub_cluster_connected, cluster)",
+        "includeAll": true,
+        "multi": true,
+        "allValue": ".*",
+        "current": { "selected": true, "text": ["All"], "value": ["$__all"] },
+        "refresh": 2,
+        "sort": 1,
+        "hide": 0,
+        "regex": "",
+        "options": []
+      },
+      {
+        "name": "framework",
+        "label": "Framework",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "${datasource}" },
+        "definition": "label_values(kubescape_hub_compliance_score{cluster=~\"$cluster\"}, framework)",
+        "query": "label_values(kubescape_hub_compliance_score{cluster=~\"$cluster\"}, framework)",
+        "includeAll": true,
+        "multi": true,
+        "allValue": ".*",
+        "current": { "selected": true, "text": ["All"], "value": ["$__all"] },
+        "refresh": 2,
+        "sort": 1,
+        "hide": 0,
+        "regex": "",
+        "options": []
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "row",
+      "title": "Clusters",
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 },
+      "panels": []
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Clusters",
+      "description": "Clusters added to the hub.",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 1 },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "${datasource}" },
+          "expr": "count(max by (cluster) (kubescape_hub_cluster_connected{cluster=~\"$cluster\"}))",
+          "instant": true,
+          "range": false,
+          "legendFormat": "clusters"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": { "mode": "fixed", "fixedColor": "text" }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "auto",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Connected",
+      "description": "Clusters with a live connection, heard from within the synchronizer's 2-minute idle timeout.",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 1 },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "${datasource}" },
+          "expr": "sum(max by (cluster) (kubescape_hub_cluster_connected{cluster=~\"$cluster\"}))",
+          "instant": true,
+          "range": false,
+          "legendFormat": "connected"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": { "mode": "fixed", "fixedColor": "#2e9e5b" }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "auto",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Disconnected",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 1 },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "${datasource}" },
+          "expr": "count(max by (cluster) (kubescape_hub_cluster_connected{cluster=~\"$cluster\"})) - sum(max by (cluster) (kubescape_hub_cluster_connected{cluster=~\"$cluster\"}))",
+          "instant": true,
+          "range": false,
+          "legendFormat": "disconnected"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "#2e9e5b", "value": null },
+              { "color": "#c62839", "value": 1 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "auto",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Oldest data",
+      "description": "Age of the newest synced object of the cluster whose data is oldest. Clusters that synced nothing yet are left out.",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 1 },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "${datasource}" },
+          "expr": "max(time() - max by (cluster) (kubescape_hub_cluster_data_timestamp_seconds{cluster=~\"$cluster\"}))",
+          "instant": true,
+          "range": false,
+          "legendFormat": "oldest data"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "decimals": 0,
+          "color": { "mode": "fixed", "fixedColor": "text" }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "auto",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 6,
+      "type": "table",
+      "title": "Clusters now",
+      "description": "An empty cell means the hub does not know the value yet: the cluster never connected, or synced nothing.",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 6, "w": 24, "x": 0, "y": 5 },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "${datasource}" },
+          "expr": "max by (cluster) (kubescape_hub_cluster_connected{cluster=~\"$cluster\"})",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "refId": "B",
+          "datasource": { "type": "prometheus", "uid": "${datasource}" },
+          "expr": "time() - max by (cluster) (kubescape_hub_cluster_last_seen_timestamp_seconds{cluster=~\"$cluster\"})",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "refId": "C",
+          "datasource": { "type": "prometheus", "uid": "${datasource}" },
+          "expr": "time() - max by (cluster) (kubescape_hub_cluster_data_timestamp_seconds{cluster=~\"$cluster\"})",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        { "id": "merge", "options": {} },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": { "Time": true },
+            "indexByName": { "cluster": 0, "Value #A": 1, "Value #B": 2, "Value #C": 3 },
+            "renameByName": {
+              "cluster": "Cluster",
+              "Value #A": "Connection",
+              "Value #B": "Since heard from",
+              "Value #C": "Data age"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "decimals": 0,
+          "custom": { "align": "auto", "cellOptions": { "type": "auto" } }
+        },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "Cluster" },
+            "properties": [{ "id": "unit", "value": "string" }]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Connection" },
+            "properties": [
+              { "id": "unit", "value": "none" },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": { "index": 1, "text": "Disconnected", "color": "#c62839" },
+                      "1": { "index": 0, "text": "Connected", "color": "#2e9e5b" }
+                    }
+                  }
+                ]
+              },
+              { "id": "custom.cellOptions", "value": { "type": "color-text" } }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": { "show": false, "reducer": ["sum"], "fields": "" },
+        "sortBy": [{ "displayName": "Cluster", "desc": false }]
+      }
+    },
+    {
+      "id": 7,
+      "type": "state-timeline",
+      "title": "Connection over time",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 7, "w": 24, "x": 0, "y": 11 },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "${datasource}" },
+          "expr": "max by (cluster) (kubescape_hub_cluster_connected{cluster=~\"$cluster\"})",
+          "legendFormat": "{{cluster}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "#c62839", "value": null },
+              { "color": "#2e9e5b", "value": 1 }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": { "index": 1, "text": "Disconnected", "color": "#c62839" },
+                "1": { "index": 0, "text": "Connected", "color": "#2e9e5b" }
+              }
+            }
+          ],
+          "custom": { "fillOpacity": 80, "lineWidth": 0 }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showValue": "never",
+        "mergeValues": true,
+        "alignValue": "left",
+        "rowHeight": 0.8,
+        "legend": { "showLegend": false, "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "single", "sort": "none" }
+      }
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Since heard from",
+      "description": "Time since the hub last heard from each cluster. A connected cluster is heard from at least every 2 minutes.",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 18 },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "${datasource}" },
+          "expr": "time() - max by (cluster) (kubescape_hub_cluster_last_seen_timestamp_seconds{cluster=~\"$cluster\"})",
+          "legendFormat": "{{cluster}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "color": { "mode": "palette-classic" },
+          "custom": { "drawStyle": "line", "lineWidth": 1, "fillOpacity": 0, "showPoints": "never", "spanNulls": false }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "showLegend": true, "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      }
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Data age",
+      "description": "Age of each cluster's newest synced object. It grows while a cluster has nothing new to send, so compare it with the cluster's scan schedule.",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 18 },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "${datasource}" },
+          "expr": "time() - max by (cluster) (kubescape_hub_cluster_data_timestamp_seconds{cluster=~\"$cluster\"})",
+          "legendFormat": "{{cluster}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "color": { "mode": "palette-classic" },
+          "custom": { "drawStyle": "line", "lineWidth": 1, "fillOpacity": 0, "showPoints": "never", "spanNulls": false }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "showLegend": true, "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      }
+    },
+    {
+      "id": 10,
+      "type": "row",
+      "title": "Vulnerabilities",
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 26 },
+      "panels": []
+    },
+    {
+      "id": 11,
+      "type": "stat",
+      "title": "All vulnerabilities now",
+      "description": "Vulnerabilities of the workload containers of the selected clusters.",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 4, "w": 12, "x": 0, "y": 27 },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "sum(max by (cluster) (kubescape_hub_vulnerabilities{cluster=~\"$cluster\", severity=\"critical\"}))", "instant": true, "range": false, "legendFormat": "critical" },
+        { "refId": "B", "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "sum(max by (cluster) (kubescape_hub_vulnerabilities{cluster=~\"$cluster\", severity=\"high\"}))", "instant": true, "range": false, "legendFormat": "high" },
+        { "refId": "C", "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "sum(max by (cluster) (kubescape_hub_vulnerabilities{cluster=~\"$cluster\", severity=\"medium\"}))", "instant": true, "range": false, "legendFormat": "medium" },
+        { "refId": "D", "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "sum(max by (cluster) (kubescape_hub_vulnerabilities{cluster=~\"$cluster\", severity=\"low\"}))", "instant": true, "range": false, "legendFormat": "low" },
+        { "refId": "E", "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "sum(max by (cluster) (kubescape_hub_vulnerabilities{cluster=~\"$cluster\", severity=\"negligible\"}))", "instant": true, "range": false, "legendFormat": "negligible" },
+        { "refId": "F", "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "sum(max by (cluster) (kubescape_hub_vulnerabilities{cluster=~\"$cluster\", severity=\"unknown\"}))", "instant": true, "range": false, "legendFormat": "unknown" }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "none", "color": { "mode": "fixed", "fixedColor": "text" } },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "critical" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#c62839" } }] },
+          { "matcher": { "id": "byName", "options": "high" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#e5702a" } }] },
+          { "matcher": { "id": "byName", "options": "medium" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#d9a308" } }] },
+          { "matcher": { "id": "byName", "options": "low" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#5a8f3d" } }] },
+          { "matcher": { "id": "byName", "options": "negligible" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#5b8bb0" } }] },
+          { "matcher": { "id": "byName", "options": "unknown" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#8d89a6" } }] }
+        ]
+      },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "justifyMode": "center",
+        "orientation": "vertical"
+      }
+    },
+    {
+      "id": 12,
+      "type": "stat",
+      "title": "Relevant vulnerabilities now",
+      "description": "Vulnerabilities in code that was loaded at runtime. They stay 0 while the member clusters do not detect runtime relevancy.",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 4, "w": 12, "x": 12, "y": 27 },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "sum(max by (cluster) (kubescape_hub_relevant_vulnerabilities{cluster=~\"$cluster\", severity=\"critical\"}))", "instant": true, "range": false, "legendFormat": "critical" },
+        { "refId": "B", "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "sum(max by (cluster) (kubescape_hub_relevant_vulnerabilities{cluster=~\"$cluster\", severity=\"high\"}))", "instant": true, "range": false, "legendFormat": "high" },
+        { "refId": "C", "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "sum(max by (cluster) (kubescape_hub_relevant_vulnerabilities{cluster=~\"$cluster\", severity=\"medium\"}))", "instant": true, "range": false, "legendFormat": "medium" },
+        { "refId": "D", "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "sum(max by (cluster) (kubescape_hub_relevant_vulnerabilities{cluster=~\"$cluster\", severity=\"low\"}))", "instant": true, "range": false, "legendFormat": "low" },
+        { "refId": "E", "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "sum(max by (cluster) (kubescape_hub_relevant_vulnerabilities{cluster=~\"$cluster\", severity=\"negligible\"}))", "instant": true, "range": false, "legendFormat": "negligible" },
+        { "refId": "F", "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "sum(max by (cluster) (kubescape_hub_relevant_vulnerabilities{cluster=~\"$cluster\", severity=\"unknown\"}))", "instant": true, "range": false, "legendFormat": "unknown" }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "none", "color": { "mode": "fixed", "fixedColor": "text" } },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "critical" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#c62839" } }] },
+          { "matcher": { "id": "byName", "options": "high" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#e5702a" } }] },
+          { "matcher": { "id": "byName", "options": "medium" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#d9a308" } }] },
+          { "matcher": { "id": "byName", "options": "low" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#5a8f3d" } }] },
+          { "matcher": { "id": "byName", "options": "negligible" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#5b8bb0" } }] },
+          { "matcher": { "id": "byName", "options": "unknown" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#8d89a6" } }] }
+        ]
+      },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "justifyMode": "center",
+        "orientation": "vertical"
+      }
+    },
+    {
+      "id": 13,
+      "type": "barchart",
+      "title": "By cluster and severity now",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 9, "w": 12, "x": 0, "y": 31 },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "${datasource}" },
+          "expr": "max by (cluster, severity) (kubescape_hub_vulnerabilities{cluster=~\"$cluster\"})",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        { "id": "groupingToMatrix", "options": { "columnField": "severity", "rowField": "cluster", "valueField": "Value" } },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {},
+            "indexByName": { "cluster\\severity": 0, "critical": 1, "high": 2, "medium": 3, "low": 4, "negligible": 5, "unknown": 6 },
+            "renameByName": { "cluster\\severity": "Cluster" }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": { "mode": "palette-classic" },
+          "custom": { "fillOpacity": 90, "lineWidth": 0, "gradientMode": "none", "axisPlacement": "auto" }
+        },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "critical" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#c62839" } }] },
+          { "matcher": { "id": "byName", "options": "high" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#e5702a" } }] },
+          { "matcher": { "id": "byName", "options": "medium" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#d9a308" } }] },
+          { "matcher": { "id": "byName", "options": "low" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#5a8f3d" } }] },
+          { "matcher": { "id": "byName", "options": "negligible" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#5b8bb0" } }] },
+          { "matcher": { "id": "byName", "options": "unknown" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#8d89a6" } }] }
+        ]
+      },
+      "options": {
+        "xField": "Cluster",
+        "orientation": "horizontal",
+        "stacking": "normal",
+        "showValue": "never",
+        "groupWidth": 0.7,
+        "barWidth": 0.9,
+        "xTickLabelRotation": 0,
+        "legend": { "showLegend": true, "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "multi", "sort": "none" }
+      }
+    },
+    {
+      "id": 14,
+      "type": "table",
+      "title": "Relevant against all now",
+      "description": "Relevant vulnerabilities are those in code that was loaded at runtime. The share is empty for a cluster without vulnerabilities.",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 9, "w": 12, "x": 12, "y": 31 },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "${datasource}" },
+          "expr": "sum by (cluster) (max by (cluster, severity) (kubescape_hub_vulnerabilities{cluster=~\"$cluster\"}))",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "refId": "B",
+          "datasource": { "type": "prometheus", "uid": "${datasource}" },
+          "expr": "sum by (cluster) (max by (cluster, severity) (kubescape_hub_relevant_vulnerabilities{cluster=~\"$cluster\"}))",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "refId": "C",
+          "datasource": { "type": "prometheus", "uid": "${datasource}" },
+          "expr": "sum by (cluster) (max by (cluster, severity) (kubescape_hub_relevant_vulnerabilities{cluster=~\"$cluster\"})) / (sum by (cluster) (max by (cluster, severity) (kubescape_hub_vulnerabilities{cluster=~\"$cluster\"})) > 0)",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        { "id": "merge", "options": {} },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": { "Time": true },
+            "indexByName": { "cluster": 0, "Value #A": 1, "Value #B": 2, "Value #C": 3 },
+            "renameByName": { "cluster": "Cluster", "Value #A": "All", "Value #B": "Relevant", "Value #C": "Relevant share" }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "none", "custom": { "align": "auto", "cellOptions": { "type": "auto" } } },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "Relevant share" },
+            "properties": [
+              { "id": "unit", "value": "percentunit" },
+              { "id": "decimals", "value": 1 },
+              { "id": "min", "value": 0 },
+              { "id": "max", "value": 1 },
+              { "id": "custom.cellOptions", "value": { "type": "gauge", "mode": "basic" } },
+              { "id": "color", "value": { "mode": "fixed", "fixedColor": "#5b48d6" } }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": { "show": false, "reducer": ["sum"], "fields": "" },
+        "sortBy": [{ "displayName": "Cluster", "desc": false }]
+      }
+    },
+    {
+      "id": 15,
+      "type": "timeseries",
+      "title": "By severity over time",
+      "description": "All vulnerabilities of the selected clusters, stacked by severity.",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 40 },
+      "targets": [
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "sum(max by (cluster) (kubescape_hub_vulnerabilities{cluster=~\"$cluster\", severity=\"critical\"}))", "legendFormat": "critical" },
+        { "refId": "B", "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "sum(max by (cluster) (kubescape_hub_vulnerabilities{cluster=~\"$cluster\", severity=\"high\"}))", "legendFormat": "high" },
+        { "refId": "C", "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "sum(max by (cluster) (kubescape_hub_vulnerabilities{cluster=~\"$cluster\", severity=\"medium\"}))", "legendFormat": "medium" },
+        { "refId": "D", "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "sum(max by (cluster) (kubescape_hub_vulnerabilities{cluster=~\"$cluster\", severity=\"low\"}))", "legendFormat": "low" },
+        { "refId": "E", "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "sum(max by (cluster) (kubescape_hub_vulnerabilities{cluster=~\"$cluster\", severity=\"negligible\"}))", "legendFormat": "negligible" },
+        { "refId": "F", "datasource": { "type": "prometheus", "uid": "${datasource}" }, "expr": "sum(max by (cluster) (kubescape_hub_vulnerabilities{cluster=~\"$cluster\", severity=\"unknown\"}))", "legendFormat": "unknown" }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0,
+          "color": { "mode": "palette-classic" },
+          "custom": { "drawStyle": "line", "lineWidth": 1, "fillOpacity": 60, "showPoints": "never", "spanNulls": false, "stacking": { "mode": "normal", "group": "A" } }
+        },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "critical" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#c62839" } }] },
+          { "matcher": { "id": "byName", "options": "high" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#e5702a" } }] },
+          { "matcher": { "id": "byName", "options": "medium" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#d9a308" } }] },
+          { "matcher": { "id": "byName", "options": "low" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#5a8f3d" } }] },
+          { "matcher": { "id": "byName", "options": "negligible" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#5b8bb0" } }] },
+          { "matcher": { "id": "byName", "options": "unknown" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#8d89a6" } }] }
+        ]
+      },
+      "options": {
+        "legend": { "showLegend": true, "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "multi", "sort": "none" }
+      }
+    },
+    {
+      "id": 16,
+      "type": "timeseries",
+      "title": "By cluster over time",
+      "description": "All vulnerabilities of each cluster, every severity together.",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 40 },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "${datasource}" },
+          "expr": "sum by (cluster) (max by (cluster, severity) (kubescape_hub_vulnerabilities{cluster=~\"$cluster\"}))",
+          "legendFormat": "{{cluster}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0,
+          "color": { "mode": "palette-classic" },
+          "custom": { "drawStyle": "line", "lineWidth": 1, "fillOpacity": 0, "showPoints": "never", "spanNulls": false }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "showLegend": true, "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      }
+    },
+    {
+      "id": 17,
+      "type": "timeseries",
+      "title": "Relevant against all over time",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 48 },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "${datasource}" },
+          "expr": "sum(max by (cluster, severity) (kubescape_hub_vulnerabilities{cluster=~\"$cluster\"}))",
+          "legendFormat": "all"
+        },
+        {
+          "refId": "B",
+          "datasource": { "type": "prometheus", "uid": "${datasource}" },
+          "expr": "sum(max by (cluster, severity) (kubescape_hub_relevant_vulnerabilities{cluster=~\"$cluster\"}))",
+          "legendFormat": "relevant"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0,
+          "color": { "mode": "palette-classic" },
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 10, "showPoints": "never", "spanNulls": false }
+        },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "all" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#8d89a6" } }] },
+          { "matcher": { "id": "byName", "options": "relevant" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#c62839" } }] }
+        ]
+      },
+      "options": {
+        "legend": { "showLegend": true, "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "multi", "sort": "none" }
+      }
+    },
+    {
+      "id": 18,
+      "type": "row",
+      "title": "Compliance",
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 56 },
+      "panels": []
+    },
+    {
+      "id": 19,
+      "type": "table",
+      "title": "Score now",
+      "description": "Compliance score from 0 to 100 per framework (rows) and cluster (columns), bundled and custom. A cluster has none before its first configuration scan.",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 12, "w": 24, "x": 0, "y": 57 },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "${datasource}" },
+          "expr": "max by (cluster, framework) (kubescape_hub_compliance_score{cluster=~\"$cluster\", framework=~\"$framework\"})",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        { "id": "groupingToMatrix", "options": { "columnField": "cluster", "rowField": "framework", "valueField": "Value" } },
+        { "id": "organize", "options": { "renameByName": { "framework\\cluster": "Framework" } } }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 1,
+          "min": 0,
+          "max": 100,
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "#c62839", "value": null },
+              { "color": "#d9a308", "value": 60 },
+              { "color": "#2e9e5b", "value": 80 }
+            ]
+          },
+          "custom": { "align": "auto", "cellOptions": { "type": "color-text" } }
+        },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "Framework" },
+            "properties": [{ "id": "custom.cellOptions", "value": { "type": "auto" } }]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": { "show": false, "reducer": ["sum"], "fields": "" },
+        "sortBy": [{ "displayName": "Framework", "desc": false }]
+      }
+    },
+    {
+      "id": 20,
+      "type": "timeseries",
+      "title": "Score over time",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 12, "w": 24, "x": 0, "y": 69 },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "${datasource}" },
+          "expr": "max by (cluster, framework) (kubescape_hub_compliance_score{cluster=~\"$cluster\", framework=~\"$framework\"})",
+          "legendFormat": "{{cluster}} · {{framework}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 1,
+          "min": 0,
+          "max": 100,
+          "color": { "mode": "palette-classic" },
+          "custom": { "drawStyle": "line", "lineWidth": 1, "fillOpacity": 0, "showPoints": "never", "spanNulls": false }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "showLegend": true, "displayMode": "table", "placement": "right", "calcs": ["lastNotNull"], "sortBy": "Last *", "sortDesc": false },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      }
+    }
+  ]
+}
