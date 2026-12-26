@@ -78,10 +78,8 @@ Prometheus data source. Its description says how to scrape the hub with the toke
 
 ## Tests
 
-[TESTING.md](TESTING.md) says what the tests need and how to run them: the
-unit and store tests need an S3 store and a Postgres server, and the
-end-to-end tests need a cluster. It also points to the load run of 50
-simulated clusters.
+[TESTING.md](TESTING.md) says what the tests need and how to run them: the unit and
+store tests need an S3 store and a Postgres server, the end-to-end tests a cluster.
 
 ## Branches and pipeline
 
