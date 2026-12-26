@@ -1,6 +1,7 @@
 package s3store
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -117,6 +118,32 @@ func TestOpen(t *testing.T) {
 			t.Errorf("Open() with path style: %v", err)
 		}
 	})
+}
+
+func TestCheckFailsWhileTheBucketIsGone(t *testing.T) {
+	bucket := s3storetest.NewBucket(t)
+	store, err := Open(t.Context(), options(bucket))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Check(t.Context()); err != nil {
+		t.Fatalf("Check() = %v", err)
+	}
+	end := bucket.Outage(t)
+	if err := store.Check(t.Context()); err == nil {
+		t.Error("Check() succeeded without the bucket")
+	}
+	end()
+	if err := store.Check(t.Context()); err != nil {
+		t.Errorf("Check() after the bucket is back = %v", err)
+	}
+}
+
+func TestPutRefusesAMalformedKey(t *testing.T) {
+	key := hub.ObjectKey{Cluster: "a", Kind: pods, Namespace: "default", Name: "a/b"}
+	if _, err := newStore(t).Put(t.Context(), key, []byte(`{}`)); !errors.Is(err, hub.ErrRefused) {
+		t.Errorf("Put() = %v, want ErrRefused", err)
+	}
 }
 
 func TestPathStyle(t *testing.T) {

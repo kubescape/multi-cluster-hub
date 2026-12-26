@@ -587,17 +587,22 @@ func TestAdapterFollowsTheClustersInterval(t *testing.T) {
 	steady("back to the default of 0")
 }
 
-func TestAdapterStartsWhenItCannotReconcile(t *testing.T) {
+// The cluster must connect again: only the reconciliation at connect catches the hub up.
+func TestAdapterDoesNotStartWhenItCannotReconcile(t *testing.T) {
 	ingester := newRecordingIngester()
 	ingester.countsErr = errors.New("store failure")
 	adapter, ctx, cluster, s := newAdapter(t, ingester)
 	// A batch would panic: there is no callback.
 	adapter.RegisterCallbacks(ctx, domain.Callbacks{})
-	if err := adapter.Start(ctx); err != nil {
+	if err := adapter.Start(ctx); !errors.Is(err, ingester.countsErr) {
+		t.Fatalf("Start() = %v, want the store's error", err)
+	}
+	// The server core stops an adapter that did not start.
+	if err := adapter.Stop(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if !s.cluster(t, cluster).Connected {
-		t.Error("the cluster is not connected")
+	if s.cluster(t, cluster).Connected {
+		t.Error("the cluster is connected")
 	}
 }
 
@@ -708,6 +713,11 @@ func TestAdapterReconcilesWithoutAReadableList(t *testing.T) {
 // hubWith serves the real routes over the stores, with one hub adapter per connection.
 func hubWith(t *testing.T, s stores, ingester hub.Ingester) string {
 	t.Helper()
+	return hubWithStoreCheck(t, s, ingester, nil)
+}
+
+func hubWithStoreCheck(t *testing.T, s stores, ingester hub.Ingester, storeCheck func(context.Context) error) string {
+	t.Helper()
 	hubServer := httptest.NewServer(server.NewHandler(server.Options{
 		Settings:       s.settings,
 		Credentials:    s.credentials,
@@ -715,6 +725,7 @@ func hubWith(t *testing.T, s stores, ingester hub.Ingester) string {
 		Objects:        ingester,
 		HubToken:       s.tokens,
 		NewSyncAdapter: func() adapters.Adapter { return syncadapter.New(ingester, s.registry, syncadapter.Options{}) },
+		StoreCheck:     storeCheck,
 	}))
 	t.Cleanup(hubServer.Close)
 	return hubServer.URL
@@ -797,6 +808,13 @@ func TestTwoClustersStayApart(t *testing.T) {
 // realIngester stores objects in a fresh SQLite file and in a bucket of the test store.
 func realIngester(t *testing.T) *ingest.Ingester {
 	t.Helper()
+	ingester, _, _ := storeIngester(t)
+	return ingester
+}
+
+// storeIngester is realIngester with its object store and bucket, so that a test can take them away.
+func storeIngester(t *testing.T) (*ingest.Ingester, *s3store.Store, s3storetest.Bucket) {
+	t.Helper()
 	bucket := s3storetest.NewBucket(t)
 	blobs, err := s3store.Open(t.Context(), s3store.Options{
 		Endpoint: bucket.Endpoint, Region: bucket.Region, Bucket: bucket.Name,
@@ -813,7 +831,7 @@ func realIngester(t *testing.T) *ingest.Ingester {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return ingester
+	return ingester, blobs, bucket
 }
 
 // The hub's side of the protocol over the real handler and ingester: it holds no
@@ -901,6 +919,85 @@ func TestANewerConnectionReplacesTheOlder(t *testing.T) {
 
 	second.Close()
 	eventually(t, "the cluster is disconnected", func() bool { return !connected() })
+}
+
+// A message the hub refuses costs only that message: the stream goes on.
+func TestARefusedMessageKeepsTheStream(t *testing.T) {
+	s := newStores(t)
+	ingester, blobs, _ := storeIngester(t)
+	hubURL := hubWithStoreCheck(t, s, ingester, blobs.Check)
+	account, accessKey := s.register(t, "prod")
+	conn, err := dial(t.Context(), hubURL, account, accessKey, "prod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	receive[domain.Batch](t, conn)
+
+	put, patch := domain.EventPutObject, domain.EventPatchObject
+	send(t, conn, domain.PutObject{Event: &put, Kind: &configMaps, Namespace: "default", Name: "broken", Object: `not JSON`, MsgId: "1"})
+	send(t, conn, domain.PutObject{Event: &put, Kind: &configMaps, Namespace: "default", Name: "a/b", Object: `{"metadata":{"name":"a/b"}}`, MsgId: "2"})
+	send(t, conn, domain.PatchObject{Event: &patch, Kind: &configMaps, Namespace: "default", Name: "demo", Checksum: "wrong", Patch: `{"data":{"k":"v"}}`, MsgId: "3"})
+	if request := receive[domain.GetObject](t, conn); request.Name != "demo" {
+		t.Fatalf("the hub sent %+v, want a request for demo", request)
+	}
+	const object = `{"metadata":{"name":"demo","namespace":"default"},"data":{"k":"v"}}`
+	send(t, conn, domain.PutObject{Event: &put, Kind: &configMaps, Namespace: "default", Name: "demo", Object: object, MsgId: "4"})
+	key := hub.ObjectKey{Cluster: account, Kind: hub.Kind{Version: "v1", Resource: "configmaps"}, Namespace: "default", Name: "demo"}
+	eventually(t, "the hub holds the object sent after the refused ones", func() bool {
+		got, err := ingester.Get(t.Context(), key)
+		return err == nil && string(got) == object
+	})
+	if !s.cluster(t, account).Connected {
+		t.Error("the cluster is not connected")
+	}
+}
+
+// A write the store fails closes the connection, and the hub refuses new ones until the store is back.
+// Nothing of the failed message is stored, so the reconciliation of the next connect asks for it again.
+func TestAFailingStorePausesTheStream(t *testing.T) {
+	s := newStores(t)
+	ingester, blobs, bucket := storeIngester(t)
+	hubURL := hubWithStoreCheck(t, s, ingester, blobs.Check)
+	account, accessKey := s.register(t, "prod")
+	conn, err := dial(t.Context(), hubURL, account, accessKey, "prod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	receive[domain.Batch](t, conn)
+
+	end := bucket.Outage(t)
+	put := domain.EventPutObject
+	const object = `{"metadata":{"name":"demo","namespace":"default","resourceVersion":"3"}}`
+	send(t, conn, domain.PutObject{Event: &put, Kind: &configMaps, Namespace: "default", Name: "demo", Object: object, MsgId: "1"})
+	_ = conn.SetReadDeadline(time.Now().Add(waitTimeout))
+	if _, err := io.Copy(io.Discard, conn); errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatalf("the hub did not close the connection within %s", waitTimeout)
+	}
+	eventually(t, "the cluster is disconnected", func() bool { return !s.cluster(t, account).Connected })
+
+	var status ws.StatusError
+	if _, err := dial(t.Context(), hubURL, account, accessKey, "prod"); !errors.As(err, &status) || status != http.StatusServiceUnavailable {
+		t.Fatalf("connect while the store fails = %v, want status 503", err)
+	}
+
+	end()
+	again, err := dial(t.Context(), hubURL, account, accessKey, "prod")
+	if err != nil {
+		t.Fatalf("connect after the store is back: %v", err)
+	}
+	defer again.Close()
+	batch := receive[domain.Batch](t, again)
+	if batch.Items == nil || len(batch.Items.NewChecksum) != 1 || batch.Items.NewChecksum[0].Name != "_hub-placeholder" {
+		t.Fatalf("the hub sent %+v, want a reconciliation that lists nothing", batch)
+	}
+	send(t, again, domain.PutObject{Event: &put, Kind: &configMaps, Namespace: "default", Name: "demo", Object: object, MsgId: "2"})
+	key := hub.ObjectKey{Cluster: account, Kind: hub.Kind{Version: "v1", Resource: "configmaps"}, Namespace: "default", Name: "demo"}
+	eventually(t, "the hub holds the object again", func() bool {
+		got, err := ingester.Get(t.Context(), key)
+		return err == nil && string(got) == object
+	})
 }
 
 // The path of a new member cluster, through the API only: add it, connect with

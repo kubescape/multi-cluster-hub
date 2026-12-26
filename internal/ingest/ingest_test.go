@@ -421,3 +421,50 @@ func TestWritersOfOneObjectStayConsistent(t *testing.T) {
 		t.Errorf("the index names the blob %s, which the store does not hold", stat.BlobID)
 	}
 }
+
+// A write that cannot succeed as it was given is refused. A failing store is not a refusal.
+func TestRefusedWrites(t *testing.T) {
+	bucket := s3storetest.NewBucket(t)
+	blobs, err := s3store.Open(t.Context(), s3store.Options{
+		Endpoint: bucket.Endpoint, Region: bucket.Region, Bucket: bucket.Name,
+		AccessKey: bucket.AccessKey, SecretKey: bucket.SecretKey,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	index, err := sqlstore.NewIndex(sqlstoretest.Migrated(t, sqlstoretest.SQLite), sqlstore.RowTables)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ingester, ctx := newIngester(t, blobs, index), t.Context()
+	if err := ingester.Put(ctx, web, []byte(`{"data":{"k":"v"}}`)); err != nil {
+		t.Fatal(err)
+	}
+	slash := web
+	slash.Name = "a/b"
+
+	refused := map[string]error{
+		"put of an object that is not JSON": ingester.Put(ctx, web, []byte(`not JSON`)),
+		"put under a malformed key":         ingester.Put(ctx, slash, []byte(`{}`)),
+		"patch that is not JSON":            ingester.Patch(ctx, web, "sum", []byte(`not JSON`)),
+	}
+	for name, err := range refused {
+		if !errors.Is(err, hub.ErrRefused) {
+			t.Errorf("%s: error = %v, want ErrRefused", name, err)
+		}
+	}
+	if err := ingester.Patch(ctx, web, "another", []byte(`{"data":{"k":"w"}}`)); !errors.Is(err, hub.ErrChecksumMismatch) || errors.Is(err, hub.ErrRefused) {
+		t.Errorf("patch with another checksum: error = %v, want ErrChecksumMismatch alone", err)
+	}
+
+	bucket.Outage(t)
+	failing := map[string]error{
+		"put":   ingester.Put(ctx, web, []byte(`{"data":{"k":"w"}}`)),
+		"patch": ingester.Patch(ctx, web, "sum", []byte(`{"data":{"k":"w"}}`)),
+	}
+	for name, err := range failing {
+		if err == nil || errors.Is(err, hub.ErrRefused) {
+			t.Errorf("%s on a failing store: error = %v, want a failure that is not ErrRefused", name, err)
+		}
+	}
+}

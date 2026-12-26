@@ -166,6 +166,7 @@ func main() {
 		HubToken:            hubToken,
 		MetricsWithoutToken: cfg.MetricsWithoutToken,
 		NewSyncAdapter:      func() adapters.Adapter { return syncadapter.New(ingester, registry, adapterOptions) },
+		StoreCheck:          blobs.Check,
 		SyncMessageLog:      syncMessageLog,
 	})
 	if err := server.Run(ctx, listener, handler); err != nil {

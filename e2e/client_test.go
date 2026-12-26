@@ -49,6 +49,7 @@ type localHub struct {
 	url         string
 	ingester    *ingest.Ingester
 	blobs       *s3store.Store
+	bucket      s3storetest.Bucket
 	registry    *sqlstore.Registry
 	credentials *sqlstore.CredentialStore
 }
@@ -101,7 +102,7 @@ func startLocalHubWithPasses(t *testing.T, interval, grace time.Duration, messag
 	compliance := views.NewCompliance(index, registry, frameworkService)
 	vulnerabilities := views.NewVulnerabilities(index, registry)
 	workloads := views.NewWorkloads(vulnerabilities, compliance)
-	local := &localHub{ingester: ingester, blobs: blobs, registry: registry, credentials: sqlstore.NewCredentialStore(db)}
+	local := &localHub{ingester: ingester, blobs: blobs, bucket: bucket, registry: registry, credentials: sqlstore.NewCredentialStore(db)}
 	tokens := sqlstore.NewHubToken(db)
 	if err := tokens.SetFirst(t.Context(), hubToken, false); err != nil {
 		t.Fatal(err)
@@ -126,6 +127,7 @@ func startLocalHubWithPasses(t *testing.T, interval, grace time.Duration, messag
 		DefaultPassInterval: interval,
 		HubToken:            tokens,
 		NewSyncAdapter:      func() adapters.Adapter { return syncadapter.New(ingester, registry, options) },
+		StoreCheck:          blobs.Check,
 		SyncMessageLog:      messages,
 	}))
 	t.Cleanup(hubServer.Close)
@@ -248,8 +250,28 @@ func clientVersion(t *testing.T) string {
 // clusterClient is the synchronizer's client: its in-cluster adapter and its
 // core, as its own main function sets them up.
 type clusterClient struct {
-	mu   sync.Mutex
-	conn net.Conn
+	mu    sync.Mutex
+	conn  net.Conn
+	dials []dialAttempt
+}
+
+// dialAttempt is one time the client connected or tried to.
+type dialAttempt struct {
+	at  time.Time
+	err error
+}
+
+// refusals returns how many times the hub refused the client.
+func (c *clusterClient) refusals() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	refused := 0
+	for _, dial := range c.dials {
+		if dial.err != nil {
+			refused++
+		}
+	}
+	return refused
 }
 
 // startClient runs the client for a member cluster until the test ends.
@@ -279,10 +301,11 @@ func (m memberCluster) startClient(t *testing.T) *clusterClient {
 	client := &clusterClient{}
 	dial := func() (net.Conn, error) {
 		conn, _, _, err := ws.Dialer{Header: ws.HandshakeHeaderHTTP(headers)}.Dial(ctx, cfg.ServerUrl)
+		client.mu.Lock()
+		defer client.mu.Unlock()
+		client.dials = append(client.dials, dialAttempt{at: time.Now(), err: err})
 		if err == nil {
-			client.mu.Lock()
 			client.conn = conn
-			client.mu.Unlock()
 		}
 		return conn, err
 	}
@@ -419,6 +442,47 @@ func TestReconciliationCatchesTheHubUp(t *testing.T) {
 	cluster.holds(t, "outdated", map[string]string{"key": "1"})
 	cluster.holds(t, "ghost", nil)
 	cluster.holds(t, "kept", map[string]string{"key": "1"})
+}
+
+// The object store fails in the middle of a stream. The hub closes the connection at the
+// first write that fails and refuses the client until the store is back. The client backs
+// off, and once it is admitted again the hub holds every change of the outage.
+func TestAFailingStorePausesTheStream(t *testing.T) {
+	namespace := newNamespace(t, "hub-e2e-outage")
+	for _, name := range []string{"changed", "removed"} {
+		createConfigMap(t, namespace, name)
+	}
+	local := startLocalHub(t)
+	cluster := local.addCluster(t, "e2e", namespace)
+	client := cluster.startClient(t)
+	cluster.holds(t, "changed", map[string]string{"key": "1"})
+	cluster.holds(t, "removed", map[string]string{"key": "1"})
+
+	outage := time.Now()
+	end := local.bucket.Outage(t)
+	setConfigMapKey(t, namespace, "changed", "2")
+	createConfigMap(t, namespace, "added")
+	mustKubectl(t, "delete", "configmap", "removed", "--namespace", namespace)
+	for deadline := time.Now().Add(messageTimeout); client.refusals() < 3; time.Sleep(100 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the hub refused the client %d times while the store failed, want 3", client.refusals())
+		}
+	}
+	if seen, err := local.registry.Get(t.Context(), cluster.id); err != nil || seen.Connected {
+		t.Errorf("while the store fails the cluster is %+v (%v), want it disconnected", seen, err)
+	}
+
+	end()
+	back := time.Now()
+	cluster.holds(t, "changed", map[string]string{"key": "2"})
+	cluster.holds(t, "added", map[string]string{"key": "1"})
+	cluster.holds(t, "removed", nil)
+	t.Logf("the hub holds every change %s after the store is back", time.Since(back).Round(time.Millisecond))
+	client.mu.Lock()
+	for _, dial := range client.dials {
+		t.Logf("dial at %+.2fs after the outage began: %v", dial.at.Sub(outage).Seconds(), dial.err)
+	}
+	client.mu.Unlock()
 }
 
 // While a cluster stays connected, the hub repeats its pass on a timer: it

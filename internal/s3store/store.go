@@ -53,6 +53,14 @@ func Open(ctx context.Context, opts Options) (*Store, error) {
 	return &Store{client: client, bucket: opts.Bucket, pageSize: maxPageSize}, nil
 }
 
+// Check returns an error while the bucket cannot be reached.
+func (s *Store) Check(ctx context.Context) error {
+	if _, err := s.client.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: &s.bucket}); err != nil {
+		return fmt.Errorf("bucket %q: %w", s.bucket, err)
+	}
+	return nil
+}
+
 func clientOptions(opts Options) s3.Options {
 	options := s3.Options{
 		Region:      opts.Region,
@@ -81,7 +89,7 @@ func (s *Store) Put(ctx context.Context, key hub.ObjectKey, object []byte) (stri
 	id := uuid.NewString()
 	name, err := blobKey(key, id)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("%w: %w", hub.ErrRefused, err)
 	}
 	_, err = s.client.PutObject(ctx, &s3.PutObjectInput{
 		Bucket:      &s.bucket,

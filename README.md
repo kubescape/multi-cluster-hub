@@ -11,6 +11,7 @@ connect. The hub keeps a copy of their objects, follows their changes, and
 serves the copies under `/api/v1/raw`. At every connect, and then at the
 cluster's own interval or the config file's `reconcileInterval` (`1h` by default),
 it catches up on what it missed. It turns away a synchronizer older than `v0.0.175`.
+When a write fails in the object store or the database, the hub closes the cluster's connection and answers 503 while the store cannot be reached; the cluster shows as disconnected, retries with backoff, and catches up when it connects.
 
 ## Running the service
 

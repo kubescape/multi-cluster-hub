@@ -3,7 +3,9 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -21,8 +23,10 @@ const MinClientVersion = "v0.0.175"
 // syncAuth admits a member cluster to the sync endpoint and puts its identity,
 // with a new connection ID, in the request context for the synchronizer.
 // It answers 401 only for wrong credentials and 424 only for a client that is
-// too old: both make the client give up.
-func syncAuth(credentials hub.CredentialStore, registry hub.Registry, next http.Handler) http.Handler {
+// too old: both make the client give up. While a store fails it answers 503,
+// and the client tries again with backoff.
+func syncAuth(credentials hub.CredentialStore, registry hub.Registry, storeCheck func(context.Context) error, next http.Handler) http.Handler {
+	outage := &storeOutage{}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		account := r.Header.Get(core.AccountHeader)
 		accessKey := r.Header.Get(core.AccessKeyHeader)
@@ -40,7 +44,7 @@ func syncAuth(credentials hub.CredentialStore, registry hub.Registry, next http.
 			return
 		}
 		if err != nil {
-			logger.L().Error("cannot verify sync credentials", helpers.Error(err))
+			outage.refuse(account, fmt.Errorf("verify sync credentials: %w", err))
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
@@ -53,6 +57,14 @@ func syncAuth(credentials hub.CredentialStore, registry hub.Registry, next http.
 			w.WriteHeader(http.StatusFailedDependency)
 			return
 		}
+		if storeCheck != nil {
+			if err := storeCheck(r.Context()); err != nil {
+				outage.refuse(account, err)
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+		}
+		outage.end()
 
 		ctx := context.WithValue(r.Context(), domain.ContextKeyClientIdentifier, domain.ClientIdentifier{
 			Account:        account,
@@ -68,6 +80,38 @@ func syncAuth(credentials hub.CredentialStore, registry hub.Registry, next http.
 		})
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+// storeOutage logs when this process starts and stops refusing clusters for a failing store,
+// not each refusal: a cluster tries again every few seconds.
+type storeOutage struct {
+	mu      sync.Mutex
+	since   time.Time
+	refused int
+}
+
+func (o *storeOutage) refuse(account string, err error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.refused++
+	if !o.since.IsZero() {
+		logger.L().Debug("sync connection refused: a store fails", helpers.String("account", account), helpers.Error(err))
+		return
+	}
+	o.since = time.Now()
+	logger.L().Warning("a store fails: sync connections are refused until it works again",
+		helpers.String("account", account), helpers.Error(err))
+}
+
+func (o *storeOutage) end() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.since.IsZero() {
+		return
+	}
+	logger.L().Info("the stores work again: sync connections are accepted",
+		helpers.String("refused for", time.Since(o.since).Round(time.Second).String()), helpers.Int("refused connections", o.refused))
+	o.since, o.refused = time.Time{}, 0
 }
 
 // admit returns ErrUnauthorized unless the access key is the cluster's and the

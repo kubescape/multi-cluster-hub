@@ -90,7 +90,7 @@ func TestSyncAuthRejects(t *testing.T) {
 				t.Error("the request reached the sync endpoint")
 			})
 			rec := httptest.NewRecorder()
-			syncAuth(s.credentials, s.registry, next).ServeHTTP(rec, tt.request)
+			syncAuth(s.credentials, s.registry, nil, next).ServeHTTP(rec, tt.request)
 			if rec.Code != http.StatusUnauthorized {
 				t.Errorf("status = %d, want %d", rec.Code, http.StatusUnauthorized)
 			}
@@ -101,7 +101,7 @@ func TestSyncAuthRejects(t *testing.T) {
 func TestSyncAuthAdmitsWithAnIdentity(t *testing.T) {
 	s := newStores(t)
 	var seen []domain.ClientIdentifier
-	handler := syncAuth(s.credentials, s.registry, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+	handler := syncAuth(s.credentials, s.registry, nil, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		id, _ := r.Context().Value(domain.ContextKeyClientIdentifier).(domain.ClientIdentifier)
 		seen = append(seen, id)
 	}))
@@ -154,7 +154,7 @@ func TestSyncAuthRejectsOldClients(t *testing.T) {
 			r := syncRequest(s.account, s.accessKey, "prod")
 			r.Header.Set(core.VersionHeader, tt.version)
 			rec := httptest.NewRecorder()
-			syncAuth(s.credentials, s.registry, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})).ServeHTTP(rec, r)
+			syncAuth(s.credentials, s.registry, nil, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})).ServeHTTP(rec, r)
 			if rec.Code != tt.want {
 				t.Errorf("status = %d, want %d", rec.Code, tt.want)
 			}
@@ -165,7 +165,7 @@ func TestSyncAuthRejectsOldClients(t *testing.T) {
 	r := syncRequest(s.account, "wrong", "prod")
 	r.Header.Set(core.VersionHeader, "v0.0.1")
 	rec := httptest.NewRecorder()
-	syncAuth(s.credentials, s.registry, http.NotFoundHandler()).ServeHTTP(rec, r)
+	syncAuth(s.credentials, s.registry, nil, http.NotFoundHandler()).ServeHTTP(rec, r)
 	if rec.Code != http.StatusUnauthorized {
 		t.Errorf("old client with wrong credentials: status = %d, want %d", rec.Code, http.StatusUnauthorized)
 	}
@@ -176,7 +176,7 @@ func TestSyncAuthStoreFailureIsNotUnauthorized(t *testing.T) {
 	s := newStores(t)
 	s.db.Close()
 	rec := httptest.NewRecorder()
-	syncAuth(s.credentials, s.registry, http.NotFoundHandler()).ServeHTTP(rec, syncRequest(s.account, s.accessKey, "prod"))
+	syncAuth(s.credentials, s.registry, nil, http.NotFoundHandler()).ServeHTTP(rec, syncRequest(s.account, s.accessKey, "prod"))
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusServiceUnavailable)
 	}

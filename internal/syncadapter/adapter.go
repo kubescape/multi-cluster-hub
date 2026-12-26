@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/kubescape/go-logger"
@@ -46,7 +47,12 @@ type Adapter struct {
 	client     domain.ClientIdentifier
 	callbacks  domain.Callbacks
 	stopPasses context.CancelFunc
+	closeConnection func()
+	paused          atomic.Bool
 }
+
+// errPaused answers the messages that arrive after a failed write, until the connection is closed.
+var errPaused = errors.New("the stream is paused: a write failed in the stores")
 
 var _ adapters.Adapter = (*Adapter)(nil)
 
@@ -76,10 +82,15 @@ func (a *Adapter) Start(ctx context.Context) error {
 	if closeConnection == nil {
 		closeConnection = func() {}
 	}
+	a.closeConnection = closeConnection
+	a.paused.Store(false)
 	if err := a.registry.Connect(ctx, a.cluster(), a.client.ConnectionId, closeConnection); err != nil {
 		return err
 	}
-	a.reconcile(ctx)
+	// Only this pass catches the hub up after a reconnect, so without it the cluster must connect again.
+	if err := a.reconcile(ctx); err != nil {
+		return fmt.Errorf("reconcile at connect: %w", err)
+	}
 	passes, stop := context.WithCancel(ctx)
 	a.stopPasses = stop
 	go a.keepPassing(passes)
@@ -97,7 +108,7 @@ func (a *Adapter) keepPassing(ctx context.Context) {
 		interval = a.passInterval(ctx, interval)
 		if interval > 0 && !time.Now().Before(last.Add(interval)) {
 			last = time.Now()
-			a.reconcile(ctx)
+			_ = a.reconcile(ctx)
 			a.sweep(ctx)
 			continue
 		}
@@ -140,23 +151,25 @@ func (a *Adapter) sweep(ctx context.Context) {
 
 // reconcile sends the cluster, kind by kind, the objects the hub holds. The cluster answers with
 // what changed or is gone, and announces what the hub lacks. A failed kind waits for the next round.
-func (a *Adapter) reconcile(ctx context.Context) {
-	a.reconcileKinds(ctx, false)
+// The error joins the failures of the stores.
+func (a *Adapter) reconcile(ctx context.Context) error {
+	return a.reconcileKinds(ctx, false)
 }
 
 // reconcileKinds covers the kinds the hub holds objects of, config maps, and the kinds that the
 // config map of the cluster's synchronizer names. With lackingOnly it skips the kinds the hub holds.
-func (a *Adapter) reconcileKinds(ctx context.Context, lackingOnly bool) {
+func (a *Adapter) reconcileKinds(ctx context.Context, lackingOnly bool) error {
 	counts, err := a.ingester.Counts(ctx, a.cluster())
 	if err != nil {
 		logger.L().Warning("cannot reconcile a cluster", helpers.String("account", a.client.Account), helpers.Error(err))
-		return
+		return err
 	}
 	kinds := map[hub.Kind]bool{configMaps: true}
 	for kind := range counts {
 		kinds[kind] = true
 	}
-	for _, kind := range a.syncedKinds(ctx) {
+	synced, failed := a.syncedKinds(ctx)
+	for _, kind := range synced {
 		kinds[kind] = true
 	}
 	sorted := slices.SortedFunc(maps.Keys(kinds), func(x, y hub.Kind) int { return cmp.Compare(x.String(), y.String()) })
@@ -167,24 +180,31 @@ func (a *Adapter) reconcileKinds(ctx context.Context, lackingOnly bool) {
 		if err := a.reconcileKind(ctx, kind); err != nil {
 			logger.L().Warning("cannot reconcile a kind",
 				helpers.String("account", a.client.Account), helpers.String("kind", kind.String()), helpers.Error(err))
+			failed = errors.Join(failed, err)
 		}
 	}
+	return failed
 }
 
-// syncedKinds returns the kinds that the cluster's synchronizer says it syncs, as far as the hub knows.
-func (a *Adapter) syncedKinds(ctx context.Context) []hub.Kind {
+// syncedKinds returns the kinds that the cluster's synchronizer says it syncs, as far as the hub knows,
+// and the failures of the stores. A list it cannot parse costs only the kinds it would name.
+func (a *Adapter) syncedKinds(ctx context.Context) ([]hub.Kind, error) {
 	metas, err := a.ingester.List(ctx, a.cluster(), configMaps)
 	if err != nil {
 		logger.L().Warning("cannot list the config maps of a cluster", helpers.String("account", a.client.Account), helpers.Error(err))
-		return nil
+		return nil, err
 	}
 	var kinds []hub.Kind
+	var failed error
 	for _, meta := range metas {
 		if meta.Key.Name != syncConfigName {
 			continue
 		}
 		object, err := a.ingester.Get(ctx, meta.Key)
-		if err == nil {
+		// A lost blob is no outage: refusing the connection for it would refuse every connect.
+		if err != nil && !errors.Is(err, hub.ErrNotFound) {
+			failed = errors.Join(failed, err)
+		} else if err == nil {
 			var found []hub.Kind
 			found, err = syncedKinds(object)
 			kinds = append(kinds, found...)
@@ -194,7 +214,7 @@ func (a *Adapter) syncedKinds(ctx context.Context) []hub.Kind {
 				helpers.String("account", a.client.Account), helpers.String("namespace", meta.Key.Namespace), helpers.Error(err))
 		}
 	}
-	return kinds
+	return kinds, failed
 }
 
 func (a *Adapter) reconcileKind(ctx context.Context, kind hub.Kind) error {
@@ -214,15 +234,20 @@ func (a *Adapter) reconcileKind(ctx context.Context, kind hub.Kind) error {
 	if len(items) == 0 {
 		items = []domain.NewChecksum{{Name: placeholderName}}
 	}
-	return a.callbacks.Batch(ctx, domain.Kind{Group: kind.Group, Version: kind.Version, Resource: kind.Resource},
-		domain.ReconciliationBatch, domain.BatchItems{NewChecksum: items})
+	// A batch that cannot be sent is no failure of the stores, so it only waits for the next round.
+	if err := a.callbacks.Batch(ctx, domain.Kind{Group: kind.Group, Version: kind.Version, Resource: kind.Resource},
+		domain.ReconciliationBatch, domain.BatchItems{NewChecksum: items}); err != nil {
+		logger.L().Warning("cannot send a reconciliation batch",
+			helpers.String("account", a.client.Account), helpers.String("kind", kind.String()), helpers.Error(err))
+	}
+	return nil
 }
 
 // stored is called for every object the hub took in. With the config map of the cluster's
 // synchronizer the hub learns which kinds to expect, and asks for those it holds nothing of.
 func (a *Adapter) stored(ctx context.Context, key hub.ObjectKey) {
 	if key.Kind == configMaps && key.Name == syncConfigName {
-		a.reconcileKinds(ctx, true)
+		_ = a.reconcileKinds(ctx, true)
 	}
 }
 
@@ -239,7 +264,7 @@ func (a *Adapter) IsRelated(_ context.Context, id domain.ClientIdentifier) bool 
 
 func (a *Adapter) key(id domain.KindName) (hub.ObjectKey, error) {
 	if id.Kind == nil {
-		return hub.ObjectKey{}, fmt.Errorf("object %q has no kind", id.Name)
+		return hub.ObjectKey{}, fmt.Errorf("%w: object %q has no kind", hub.ErrRefused, id.Name)
 	}
 	return hub.ObjectKey{
 		Cluster:   a.cluster(),
@@ -249,35 +274,61 @@ func (a *Adapter) key(id domain.KindName) (hub.ObjectKey, error) {
 	}, nil
 }
 
+// failed pauses the stream when err is a failure of the stores: the hub closes the connection
+// rather than drop the cluster's next messages, and the reconciliation of the next connect
+// repairs what was lost. A refused message does not pause the stream.
+func (a *Adapter) failed(ctx context.Context, key hub.ObjectKey, err error) error {
+	if err == nil || errors.Is(err, hub.ErrRefused) || ctx.Err() != nil {
+		return err
+	}
+	if a.paused.CompareAndSwap(false, true) {
+		logger.L().Warning("a write failed in the stores: the hub closes the sync connection, the cluster reconnects when they work again",
+			helpers.String("account", a.client.Account), helpers.String("kind", key.Kind.String()),
+			helpers.String("namespace", key.Namespace), helpers.String("name", key.Name), helpers.Error(err))
+		if a.closeConnection != nil {
+			a.closeConnection()
+		}
+	}
+	return err
+}
+
+// take returns the key of a message the adapter may take.
+func (a *Adapter) take(id domain.KindName) (hub.ObjectKey, error) {
+	if a.paused.Load() {
+		return hub.ObjectKey{}, errPaused
+	}
+	return a.key(id)
+}
+
 func (a *Adapter) PutObject(ctx context.Context, id domain.KindName, _ string, object []byte) error {
-	key, err := a.key(id)
+	key, err := a.take(id)
 	if err != nil {
 		return err
 	}
 	if err := a.ingester.Put(ctx, key, object); err != nil {
-		return err
+		return a.failed(ctx, key, err)
 	}
 	a.stored(ctx, key)
 	return nil
 }
 
 func (a *Adapter) DeleteObject(ctx context.Context, id domain.KindName) error {
-	key, err := a.key(id)
+	key, err := a.take(id)
 	if err != nil {
 		return err
 	}
-	return a.ingester.Delete(ctx, key)
+	return a.failed(ctx, key, a.ingester.Delete(ctx, key))
 }
 
 // VerifyObject asks the cluster for an object that the hub lacks or holds in another version.
 func (a *Adapter) VerifyObject(ctx context.Context, id domain.KindName, checksum string) error {
-	key, err := a.key(id)
+	key, err := a.take(id)
 	if err != nil {
 		return err
 	}
 	meta, err := a.ingester.Stat(ctx, key)
 	if err != nil && !errors.Is(err, hub.ErrNotFound) {
-		return err
+		return a.failed(ctx, key, err)
 	}
 	if err == nil && meta.Checksum == checksum {
 		return nil
@@ -287,7 +338,7 @@ func (a *Adapter) VerifyObject(ctx context.Context, id domain.KindName, checksum
 
 // PatchObject applies a change, and asks for the object when the result is not what the cluster has.
 func (a *Adapter) PatchObject(ctx context.Context, id domain.KindName, checksum string, patch []byte) error {
-	key, err := a.key(id)
+	key, err := a.take(id)
 	if err != nil {
 		return err
 	}
@@ -296,7 +347,7 @@ func (a *Adapter) PatchObject(ctx context.Context, id domain.KindName, checksum 
 		return a.callbacks.GetObject(ctx, id, emptyObject)
 	}
 	if err != nil {
-		return err
+		return a.failed(ctx, key, err)
 	}
 	a.stored(ctx, key)
 	return nil

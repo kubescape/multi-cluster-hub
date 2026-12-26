@@ -52,10 +52,10 @@ func (g *Ingester) Patch(ctx context.Context, key hub.ObjectKey, checksum string
 	// A patch against an empty object is the object itself. Applying it would drop its null fields.
 	applied, err := jsonpatch.MergePatch([]byte(`{}`), patch)
 	if err != nil {
-		return fmt.Errorf("apply patch: %w", err)
+		return fmt.Errorf("%w: apply patch: %w", hub.ErrRefused, err)
 	}
 	if alone, err := g.checksum(applied); err != nil {
-		return fmt.Errorf("hash object: %w", err)
+		return fmt.Errorf("%w: hash object: %w", hub.ErrRefused, err)
 	} else if alone == checksum {
 		return g.Put(ctx, key, patch)
 	}
@@ -69,7 +69,7 @@ func (g *Ingester) Patch(ctx context.Context, key hub.ObjectKey, checksum string
 	}
 	patched, err := jsonpatch.MergePatch(current, patch)
 	if err != nil {
-		return fmt.Errorf("apply patch: %w", err)
+		return fmt.Errorf("%w: apply patch: %w", hub.ErrRefused, err)
 	}
 	meta, err := g.describe(key, patched)
 	if err != nil {
@@ -88,11 +88,11 @@ func (g *Ingester) describe(key hub.ObjectKey, object []byte) (hub.ObjectMeta, e
 		} `json:"metadata"`
 	}
 	if err := json.Unmarshal(object, &parsed); err != nil {
-		return hub.ObjectMeta{}, fmt.Errorf("parse object: %w", err)
+		return hub.ObjectMeta{}, fmt.Errorf("%w: parse object: %w", hub.ErrRefused, err)
 	}
 	checksum, err := g.checksum(object)
 	if err != nil {
-		return hub.ObjectMeta{}, fmt.Errorf("hash object: %w", err)
+		return hub.ObjectMeta{}, fmt.Errorf("%w: hash object: %w", hub.ErrRefused, err)
 	}
 	return hub.ObjectMeta{Key: key, Checksum: checksum, ResourceVersion: parsed.Metadata.ResourceVersion, SyncedAt: time.Now()}, nil
 }

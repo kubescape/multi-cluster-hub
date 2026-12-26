@@ -13,6 +13,7 @@ var (
 	ErrAlreadyExists    = errors.New("already exists")
 	ErrChecksumMismatch = errors.New("checksum mismatch")
 	ErrUnauthorized     = errors.New("unauthorized")
+	ErrRefused = errors.New("refused")
 )
 
 // ClusterID identifies a member cluster. Clusters send it as their account.

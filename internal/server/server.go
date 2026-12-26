@@ -43,6 +43,8 @@ type Options struct {
 	MetricsWithoutToken bool
 	// NewSyncAdapter returns the adapter for one sync connection.
 	NewSyncAdapter func() adapters.Adapter
+	// StoreCheck fails while the object store does. The sync endpoint then answers 503. Nil checks nothing.
+	StoreCheck func(ctx context.Context) error
 	// SyncMessageLog turns the debug mode on: it gets one JSON line for every
 	// sync message the hub receives and sends.
 	SyncMessageLog io.Writer
@@ -84,7 +86,7 @@ func routes(opts Options) []route {
 			_, _ = w.Write([]byte("ok"))
 		})},
 		{"GET " + v3.ServiceDiscoveryPathV3, serviceDiscovery(opts.Settings)},
-		{"GET " + synchronizerPath, syncAuth(opts.Credentials, opts.Registry, syncHandler(opts.NewSyncAdapter, opts.Registry, messages))},
+		{"GET " + synchronizerPath, syncAuth(opts.Credentials, opts.Registry, opts.StoreCheck, syncHandler(opts.NewSyncAdapter, opts.Registry, messages))},
 		{"GET /api/v1/token", getHubTokenStatus(opts.HubToken)},
 		{setTokenRoute, setHubToken(opts.HubToken)},
 		{"GET /api/v1/settings", getSettings(opts.Settings)},
