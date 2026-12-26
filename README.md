@@ -62,12 +62,15 @@ gateway in front of the hub must then do three things:
 - A member cluster that excludes `configmaps` (chart value
   `synchronizer.excludeKinds`) also hides its list of synced kinds from the
   hub. The hub then cannot ask again for a kind it holds nothing of.
+- The hub has not been load-tested with many clusters yet. A run with 50
+  clusters ([hack/load-run](hack/load-run/README.md)) is planned once the code is public.
 
 ## Tests
 
 [TESTING.md](TESTING.md) says what the tests need and how to run them: the
 unit and store tests need an S3 store and a Postgres server, and the
-end-to-end tests need a cluster.
+end-to-end tests need a cluster. It also points to the load run of 50
+simulated clusters.
 
 ## Branches and pipeline
 

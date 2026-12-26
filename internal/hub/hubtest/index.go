@@ -178,4 +178,6 @@ func Index(t *testing.T, newIndex func(t *testing.T) hub.Index) {
 			t.Errorf("Rows(b) after purging a = %v, want one row", got)
 		}
 	})
+
+	t.Run("query", func(t *testing.T) { indexQuery(t, newIndex) })
 }

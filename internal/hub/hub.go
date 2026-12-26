@@ -140,8 +140,33 @@ type Index interface {
 	// Rows returns the derived rows of one table for a cluster, each with the key of its object,
 	// in no particular order.
 	Rows(ctx context.Context, cluster ClusterID, table string) ([]Row, error)
+	// Query returns the derived rows that query selects, in no particular order.
+	Query(ctx context.Context, query RowQuery) ([]Row, error)
 	// Purge removes everything of a cluster.
 	Purge(ctx context.Context, cluster ClusterID) error
+}
+
+// RowQuery selects the derived rows of one table.
+type RowQuery struct {
+	Table string
+	// Clusters keeps the rows of these clusters. Empty keeps none, so that a forgotten list reads nothing.
+	Clusters []ClusterID
+	// Where keeps the rows that meet every condition.
+	Where []Condition
+	// Of keeps the rows whose object also has a row that Of selects. Its Clusters, GroupBy, Sum, and Count stay empty.
+	Of *RowQuery
+	// GroupBy, Sum, and Count make one row per cluster and distinct values of GroupBy. That row has
+	// only Key.Cluster, the GroupBy values, the int64 totals of Sum, and its number of rows under Count.
+	GroupBy []string
+	Sum     []string
+	Count   string
+}
+
+// Condition keeps the rows whose value of Column is one of Values, or with Not, none of them.
+type Condition struct {
+	Column string
+	Values []any
+	Not    bool
 }
 
 // Extractor derives the rows to index from the objects of one kind.

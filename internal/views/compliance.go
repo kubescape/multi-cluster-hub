@@ -28,13 +28,6 @@ type workloadKey struct {
 	Workload  string
 }
 
-type selectedSummary struct {
-	clusterID   hub.ClusterID
-	clusterName string
-	key         hub.ObjectKey
-	workload    workloadKey
-}
-
 type controlCounts struct {
 	passed  int64
 	failed  int64
@@ -89,109 +82,117 @@ func (c *Compliance) Summaries(ctx context.Context, filter Filter, frameworks []
 			return !slices.ContainsFunc(frameworks, func(name string) bool { return strings.EqualFold(name, framework.Name) })
 		})
 	}
-	selected, err := c.selectedSummaries(ctx, filter)
+	s, err := scopeOf(ctx, c.registry, filter.Cluster)
 	if err != nil {
 		return nil, err
 	}
+	where, err := c.summaryWhere(ctx, s, filter)
+	if err != nil {
+		return nil, err
+	}
+	scanned, err := c.index.Query(ctx, hub.RowQuery{Table: configScanSummariesTable, Clusters: s.ids, Where: where, Count: "rows"})
+	if err != nil {
+		return nil, err
+	}
+	slices.SortFunc(scanned, func(a, b hub.Row) int { return s.order(a.Key, b.Key) })
+	rows, err := c.index.Query(ctx, hub.RowQuery{
+		Table: configScanControlsTable, Clusters: s.ids, Of: &hub.RowQuery{Table: configScanSummariesTable, Where: where},
+		GroupBy: []string{"control_id", "status"}, Count: "rows",
+	})
+	if err != nil {
+		return nil, err
+	}
+	counts := map[hub.ClusterID]map[string]controlCounts{}
+	for _, row := range rows {
+		if counts[row.Key.Cluster] == nil {
+			counts[row.Key.Cluster] = map[string]controlCounts{}
+		}
+		id := rowString(row, "control_id")
+		number, _ := row.Values["rows"].(int64)
+		count := counts[row.Key.Cluster][id]
+		count.total += number
+		switch rowString(row, "status") {
+		case "passed":
+			count.passed += number
+		case "failed":
+			count.failed += number
+		case "skipped":
+			count.skipped += number
+		}
+		counts[row.Key.Cluster][id] = count
+	}
 
 	var result []ClusterCompliance
-	for start := 0; start < len(selected); {
-		end := start + 1
-		for end < len(selected) && selected[end].clusterID == selected[start].clusterID {
-			end++
-		}
-		selectedKeys := make(map[hub.ObjectKey]struct{}, end-start)
-		for _, summary := range selected[start:end] {
-			selectedKeys[summary.key] = struct{}{}
-		}
-		rows, err := c.index.Rows(ctx, selected[start].clusterID, configScanControlsTable)
-		if err != nil {
-			return nil, err
-		}
-		counts := map[string]controlCounts{}
-		for _, row := range rows {
-			if _, ok := selectedKeys[row.Key]; !ok {
-				continue
-			}
-			id := rowString(row, "control_id")
-			status := rowString(row, "status")
-			count := counts[id]
-			count.total++
-			switch status {
-			case "passed":
-				count.passed++
-			case "failed":
-				count.failed++
-			case "skipped":
-				count.skipped++
-			}
-			counts[id] = count
-		}
-
+	for _, cluster := range scanned {
 		frameworkScores := make([]FrameworkScore, 0, len(shown))
 		for _, framework := range shown {
 			sum := 0.0
 			for _, id := range framework.ControlIDs {
-				sum += frameworkControlScore(counts[id])
+				sum += frameworkControlScore(counts[cluster.Key.Cluster][id])
 			}
 			frameworkScores = append(frameworkScores, FrameworkScore{
 				Name: framework.Name, Custom: framework.Custom, Score: sum / float64(len(framework.ControlIDs)),
 			})
 		}
-		result = append(result, ClusterCompliance{Cluster: selected[start].clusterName, Frameworks: frameworkScores})
-		start = end
+		result = append(result, ClusterCompliance{Cluster: s.names[cluster.Key.Cluster], Frameworks: frameworkScores})
 	}
 	return result, nil
 }
 
 func (c *Compliance) Workloads(ctx context.Context, filter Filter) ([]WorkloadCompliance, error) {
-	selected, err := c.selectedSummaries(ctx, filter)
+	s, err := scopeOf(ctx, c.registry, filter.Cluster)
 	if err != nil {
 		return nil, err
 	}
-	if len(selected) == 0 {
+	where, err := c.summaryWhere(ctx, s, filter)
+	if err != nil {
+		return nil, err
+	}
+	summaries, err := c.index.Query(ctx, hub.RowQuery{Table: configScanSummariesTable, Clusters: s.ids, Where: where})
+	if err != nil {
+		return nil, err
+	}
+	if len(summaries) == 0 {
 		return nil, nil
 	}
 
-	keys := make(map[hub.ObjectKey]workloadKey, len(selected))
-	clusterNames := make([]string, 0)
-	clusterIDs := make(map[string]hub.ClusterID)
+	keys := make(map[hub.ObjectKey]workloadKey, len(summaries))
 	controlCountsByWorkload := map[workloadKey]map[string]controlCounts{}
-	for _, summary := range selected {
-		keys[summary.key] = summary.workload
-		if _, ok := clusterIDs[summary.clusterName]; !ok {
-			clusterNames = append(clusterNames, summary.clusterName)
-			clusterIDs[summary.clusterName] = summary.clusterID
+	for _, row := range summaries {
+		workload := workloadKey{
+			Cluster: s.names[row.Key.Cluster], Namespace: rowString(row, "workload_namespace"),
+			Kind: strings.ToLower(rowString(row, "workload_kind")), Workload: rowString(row, "workload_name"),
 		}
-		if controlCountsByWorkload[summary.workload] == nil {
-			controlCountsByWorkload[summary.workload] = map[string]controlCounts{}
+		keys[row.Key] = workload
+		if controlCountsByWorkload[workload] == nil {
+			controlCountsByWorkload[workload] = map[string]controlCounts{}
 		}
 	}
 
-	for _, clusterName := range clusterNames {
-		rows, err := c.index.Rows(ctx, clusterIDs[clusterName], configScanControlsTable)
-		if err != nil {
-			return nil, err
+	known := make([]string, 0, len(c.knownControls))
+	for id := range c.knownControls {
+		known = append(known, id)
+	}
+	rows, err := c.index.Query(ctx, hub.RowQuery{
+		Table: configScanControlsTable, Clusters: s.ids,
+		Where: []hub.Condition{is("control_id", known...), is("status", "passed", "failed")},
+		Of:    &hub.RowQuery{Table: configScanSummariesTable, Where: where},
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		workload, ok := keys[row.Key]
+		if !ok {
+			continue
 		}
-		for _, row := range rows {
-			workload, ok := keys[row.Key]
-			if !ok {
-				continue
-			}
-			id := rowString(row, "control_id")
-			if _, ok := c.knownControls[id]; !ok {
-				continue
-			}
-			count := controlCountsByWorkload[workload][id]
-			switch rowString(row, "status") {
-			case "passed":
-				count.passed++
-				count.total++
-			case "failed":
-				count.total++
-			}
-			controlCountsByWorkload[workload][id] = count
+		id := rowString(row, "control_id")
+		count := controlCountsByWorkload[workload][id]
+		if rowString(row, "status") == "passed" {
+			count.passed++
 		}
+		count.total++
+		controlCountsByWorkload[workload][id] = count
 	}
 
 	workloads := make([]WorkloadCompliance, 0, len(controlCountsByWorkload))
@@ -221,35 +222,24 @@ func (c *Compliance) Workloads(ctx context.Context, filter Filter) ([]WorkloadCo
 	return workloads, nil
 }
 
-func (c *Compliance) selectedSummaries(ctx context.Context, filter Filter) ([]selectedSummary, error) {
-	clusters, err := c.registry.List(ctx)
-	if err != nil {
-		return nil, err
+func (c *Compliance) summaryWhere(ctx context.Context, s scope, filter Filter) ([]hub.Condition, error) {
+	var where []hub.Condition
+	if filter.Namespace != "" {
+		where = append(where, namespaceIs(filter.Namespace))
 	}
-	var selected []selectedSummary
-	for _, cluster := range clusters {
-		if filter.Cluster != "" && filter.Cluster != cluster.Name {
-			continue
-		}
-		// Tech debt (T7.2): every read loads all summary rows of its clusters; filter in SQL.
-		rows, err := c.index.Rows(ctx, cluster.ID, configScanSummariesTable)
+	if filter.Kind != "" {
+		// Summaries keep the kind in the case the cluster wrote, and the filter takes it in lower case.
+		kinds, err := c.index.Query(ctx, hub.RowQuery{Table: configScanSummariesTable, Clusters: s.ids, GroupBy: []string{"workload_kind"}})
 		if err != nil {
 			return nil, err
 		}
-		for _, row := range rows {
-			workload := workloadKey{
-				Cluster: cluster.Name, Namespace: rowString(row, "workload_namespace"),
-				Kind: strings.ToLower(rowString(row, "workload_kind")), Workload: rowString(row, "workload_name"),
-			}
-			if !filter.keepsWorkload(workload) {
-				continue
-			}
-			selected = append(selected, selectedSummary{
-				clusterID: cluster.ID, clusterName: cluster.Name, key: row.Key, workload: workload,
-			})
-		}
+		written := slices.DeleteFunc(textsOf(kinds, "workload_kind"), func(kind string) bool { return strings.ToLower(kind) != filter.Kind })
+		where = append(where, is("workload_kind", written...))
 	}
-	return selected, nil
+	if filter.Workload != "" {
+		where = append(where, is("workload_name", filter.Workload))
+	}
+	return where, nil
 }
 
 // frameworkControlScore is GetControlComplianceScore of opa-utils: a control without failed or skipped rows passed,

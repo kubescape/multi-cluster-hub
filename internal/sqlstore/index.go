@@ -235,51 +235,5 @@ func (x *Index) Rows(ctx context.Context, cluster hub.ClusterID, table string) (
 	if !slices.Contains(x.rowTables, table) {
 		return nil, fmt.Errorf("%q is not a row table", table)
 	}
-	rows, err := x.db.QueryContext(ctx, `SELECT * FROM `+table+` WHERE cluster_id = $1`, string(cluster))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	columns, err := rows.ColumnTypes()
-	if err != nil {
-		return nil, err
-	}
-	values := make([]any, len(columns))
-	targets := make([]any, len(columns))
-	for i := range values {
-		targets[i] = &values[i]
-	}
-	var result []hub.Row
-	for rows.Next() {
-		if err := rows.Scan(targets...); err != nil {
-			return nil, err
-		}
-		row := hub.Row{Table: table, Values: map[string]any{}}
-		for i, column := range columns {
-			if isKeyColumn[column.Name()] {
-				text, _ := values[i].(string)
-				switch column.Name() {
-				case "cluster_id":
-					row.Key.Cluster = hub.ClusterID(text)
-				case "api_group":
-					row.Key.Kind.Group = text
-				case "api_version":
-					row.Key.Kind.Version = text
-				case "resource":
-					row.Key.Kind.Resource = text
-				case "namespace":
-					row.Key.Namespace = text
-				case "name":
-					row.Key.Name = text
-				}
-				continue
-			}
-			if values[i] == nil {
-				continue
-			}
-			row.Values[column.Name()] = x.db.Dialect.RowValue(column, values[i])
-		}
-		result = append(result, row)
-	}
-	return result, rows.Err()
+	return x.scan(ctx, table, `SELECT * FROM `+table+` WHERE cluster_id = $1`, []any{string(cluster)})
 }
