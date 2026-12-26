@@ -58,6 +58,16 @@ gateway in front of the hub must then do three things:
   ([kubescape/backend#70](https://github.com/kubescape/backend/issues/70)), so
   they fetch service discovery from the root.
 
+## Grafana
+
+[deploy/grafana/kubescape-hub.json](deploy/grafana/kubescape-hub.json) is a
+dashboard on the hub's `/metrics`, for Grafana 10.4 or later. Import it and pick a
+Prometheus data source. Its description says how to scrape the hub with the token.
+
+![Clusters](deploy/grafana/clusters.png)
+![Vulnerabilities](deploy/grafana/vulnerabilities.png)
+![Compliance](deploy/grafana/compliance.png)
+
 ## Known limitations
 
 - A member cluster that excludes `configmaps` (chart value
