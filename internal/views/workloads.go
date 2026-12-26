@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"strings"
 
 	"github.com/kubescape/multi-cluster-hub/internal/hub"
 )
@@ -37,99 +38,107 @@ func NewWorkloads(vulnerabilities *Vulnerabilities, compliance *Compliance) *Wor
 	return &Workloads{vulnerabilities: vulnerabilities, compliance: compliance}
 }
 
-func (f Filter) keepsWorkload(w workloadKey) bool {
-	return (f.Cluster == "" || f.Cluster == w.Cluster) && f.keepsNamespace(w.Namespace) &&
-		(f.Kind == "" || f.Kind == w.Kind) && (f.Workload == "" || f.Workload == w.Workload)
-}
-
 // Options returns shared workload filters from vulnerability and configuration-scan data.
 func (v *Workloads) Options(ctx context.Context, filter Filter) (FilterOptions, error) {
-	vulnerabilityRows, err := v.vulnerabilities.workloads(ctx, Filter{})
-	if err != nil {
-		return FilterOptions{}, err
-	}
-	values := func(others Filter, field func(WorkloadVulnerabilities) string) []string {
-		list := []string{}
-		for _, workload := range vulnerabilityRows {
-			if others.keeps(workload) {
-				list = append(list, field(workload))
-			}
-		}
-		slices.Sort(list)
-		return slices.Compact(list)
-	}
 	var options FilterOptions
-	others := filter
-	others.Cluster = ""
-	options.Clusters = values(others, func(w WorkloadVulnerabilities) string { return w.Cluster })
-	others = filter
-	others.Namespace = ""
-	options.Namespaces = values(others, func(w WorkloadVulnerabilities) string { return w.Namespace })
-	others = filter
-	others.Kind = ""
-	options.Kinds = values(others, func(w WorkloadVulnerabilities) string { return w.Kind })
-	others = filter
-	others.Workload = ""
-	options.Workloads = values(others, func(w WorkloadVulnerabilities) string { return w.Workload })
-	others = filter
-	others.Container = ""
-	options.Containers = values(others, func(w WorkloadVulnerabilities) string { return w.Container })
-
-	summaries, err := v.compliance.selectedSummaries(ctx, Filter{})
-	if err != nil {
-		return FilterOptions{}, err
-	}
-	addScanOptions := func(existing []string, field string, value func(workloadKey) string) []string {
+	for _, field := range []struct {
+		options *[]string
+		others  func(*Filter)
+		vuln    string
+		scan    string
+	}{
+		{&options.Clusters, func(f *Filter) { f.Cluster = "" }, "", ""},
+		{&options.Namespaces, func(f *Filter) { f.Namespace = "" }, "workload_namespace", "workload_namespace"},
+		{&options.Kinds, func(f *Filter) { f.Kind = "" }, "workload_kind", "workload_kind"},
+		{&options.Workloads, func(f *Filter) { f.Workload = "" }, "workload_name", "workload_name"},
+		{&options.Containers, func(f *Filter) { f.Container = "" }, "container", ""},
+	} {
 		others := filter
-		switch field {
-		case "cluster":
-			others.Cluster = ""
-		case "namespace":
-			others.Namespace = ""
-		case "kind":
-			others.Kind = ""
-		case "workload":
-			others.Workload = ""
+		field.others(&others)
+		values, err := v.vulnerabilities.options(ctx, others, field.vuln)
+		if err != nil {
+			return FilterOptions{}, err
 		}
-		if others.Container != "" {
-			return existing
-		}
-		for _, summary := range summaries {
-			if others.keepsWorkload(summary.workload) {
-				existing = append(existing, value(summary.workload))
+		if field.vuln != "container" && others.Container == "" {
+			scanned, err := v.compliance.options(ctx, others, field.scan)
+			if err != nil {
+				return FilterOptions{}, err
 			}
+			values = append(values, scanned...)
 		}
-		slices.Sort(existing)
-		return slices.Compact(existing)
+		slices.Sort(values)
+		*field.options = slices.Compact(values)
 	}
-	options.Clusters = addScanOptions(options.Clusters, "cluster", func(w workloadKey) string { return w.Cluster })
-	options.Namespaces = addScanOptions(options.Namespaces, "namespace", func(w workloadKey) string { return w.Namespace })
-	options.Kinds = addScanOptions(options.Kinds, "kind", func(w workloadKey) string { return w.Kind })
-	options.Workloads = addScanOptions(options.Workloads, "workload", func(w workloadKey) string { return w.Workload })
 	return options, nil
+}
+
+func (v *Vulnerabilities) options(ctx context.Context, filter Filter, column string) ([]string, error) {
+	s, err := scopeOf(ctx, v.registry, filter.Cluster)
+	if err != nil {
+		return nil, err
+	}
+	query := hub.RowQuery{Table: vulnSummaryTable, Clusters: s.ids, Where: vulnWhere(filter), Count: "rows"}
+	if column != "" {
+		query = hub.RowQuery{Table: vulnSummaryTable, Clusters: s.ids, Where: vulnWhere(filter), GroupBy: []string{column}}
+	}
+	rows, err := v.index.Query(ctx, query)
+	if err != nil || column == "" {
+		return s.namesOf(rows), err
+	}
+	return textsOf(rows, column), nil
+}
+
+func (c *Compliance) options(ctx context.Context, filter Filter, column string) ([]string, error) {
+	s, err := scopeOf(ctx, c.registry, filter.Cluster)
+	if err != nil {
+		return nil, err
+	}
+	where, err := c.summaryWhere(ctx, s, filter)
+	if err != nil {
+		return nil, err
+	}
+	query := hub.RowQuery{Table: configScanSummariesTable, Clusters: s.ids, Where: where, Count: "rows"}
+	if column != "" {
+		query = hub.RowQuery{Table: configScanSummariesTable, Clusters: s.ids, Where: where, GroupBy: []string{column}}
+	}
+	rows, err := c.index.Query(ctx, query)
+	if err != nil || column == "" {
+		return s.namesOf(rows), err
+	}
+	values := textsOf(rows, column)
+	if column == "workload_kind" {
+		for i, kind := range values {
+			values[i] = strings.ToLower(kind)
+		}
+	}
+	return values, nil
 }
 
 // Workload returns a workload across clusters, combining vulnerability containers and compliance.
 // It returns hub.ErrNotFound when neither view has data for the name.
 func (v *Workloads) Workload(ctx context.Context, name string, filter Filter) ([]WorkloadInstance, error) {
-	containers, err := v.vulnerabilities.Workloads(ctx, Filter{Workload: name}, "")
+	filter.Workload = name
+	containers, err := v.vulnerabilities.Workloads(ctx, filter, "")
 	if err != nil {
 		return nil, err
 	}
-	scanned, err := v.compliance.Workloads(ctx, Filter{Workload: name})
+	scanned, err := v.compliance.Workloads(ctx, filter)
 	if err != nil {
 		return nil, err
 	}
 	if len(containers) == 0 && len(scanned) == 0 {
-		return nil, hub.ErrNotFound
+		exists, err := v.exists(ctx, name)
+		if err != nil {
+			return nil, err
+		}
+		if !exists {
+			return nil, hub.ErrNotFound
+		}
+		return nil, nil
 	}
-	filter.Workload = name
 	var instances []WorkloadInstance
 	instanceIndexes := map[workloadKey]int{}
 	for _, container := range containers {
-		if !filter.keeps(container) {
-			continue
-		}
 		key := workloadKey{
 			Cluster: container.Cluster, Namespace: container.Namespace, Kind: container.Kind, Workload: name,
 		}
@@ -149,9 +158,6 @@ func (v *Workloads) Workload(ctx context.Context, name string, filter Filter) ([
 		key := workloadKey{
 			Cluster: workload.Cluster, Namespace: workload.Namespace, Kind: workload.Kind, Workload: workload.Workload,
 		}
-		if !filter.keepsWorkload(key) {
-			continue
-		}
 		if index, ok := instanceIndexes[key]; ok {
 			instances[index].ComplianceScore = workload.Score
 			continue
@@ -166,6 +172,23 @@ func (v *Workloads) Workload(ctx context.Context, name string, filter Filter) ([
 		return cmp.Or(cmp.Compare(a.Cluster, b.Cluster), cmp.Compare(a.Namespace, b.Namespace), cmp.Compare(a.Kind, b.Kind))
 	})
 	return instances, nil
+}
+
+// exists ignores the filter: a workload that the filter hides is still known.
+func (v *Workloads) exists(ctx context.Context, name string) (bool, error) {
+	s, err := scopeOf(ctx, v.vulnerabilities.registry, "")
+	if err != nil {
+		return false, err
+	}
+	for _, table := range []string{vulnSummaryTable, configScanSummariesTable} {
+		rows, err := v.vulnerabilities.index.Query(ctx, hub.RowQuery{
+			Table: table, Clusters: s.ids, Where: []hub.Condition{is("workload_name", name)}, Count: "rows",
+		})
+		if err != nil || len(rows) > 0 {
+			return len(rows) > 0, err
+		}
+	}
+	return false, nil
 }
 
 func workloadOrder(a, b workloadKey) int {

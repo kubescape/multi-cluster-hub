@@ -117,6 +117,8 @@ func TestVulnerabilityResultsReachTheHub(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The cluster may run other workloads, and the hub rightly holds their rows too.
+	rows = slices.DeleteFunc(rows, func(row hub.Row) bool { return row.Values["workload_namespace"] != scannedNamespace })
 	want := map[string]any{
 		"workload_namespace": scannedNamespace, "workload_kind": "deployment", "workload_name": "scanned",
 		"container": "alpine", "image": scannedImage,

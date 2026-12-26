@@ -55,3 +55,9 @@ The job `e2e` of `.github/workflows/ci.yaml` runs all e2e tests on kind, with th
 released member chart. It is off until that chart supports the hub. To turn it
 on, set the repository variable `E2E_ON_KIND` to `true` (Settings, Secrets and
 variables, Actions, Variables).
+
+## Load run
+
+`go run ./hack/load-run` connects 50 simulated member clusters to a hub of its
+own and measures ingest and reads. It is not a test. [hack/load-run/README.md](hack/load-run/README.md)
+says what it does, what it needs, and how it cleans up.
