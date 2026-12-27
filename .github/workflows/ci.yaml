@@ -47,6 +47,28 @@ jobs:
           curl -fsS -o /dev/null --retry 60 --retry-delay 1 --retry-all-errors -X PUT http://127.0.0.1:8333/ready
       - run: go test -race ./...
 
+  vulncheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      # Fails on a vulnerability the code reaches. Allowed: GO-2026-5046, -5047 and -5048 in
+      # hamba/avro have no fix; the synchronizer's Pulsar client links it, and the hub decodes no Avro.
+      - name: govulncheck
+        run: |
+          go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 -format json -tags e2e ./... > "$RUNNER_TEMP/vulns.json"
+          reached=$(jq -r 'select(.finding.trace[0].function) | .finding.osv' "$RUNNER_TEMP/vulns.json" | sort -u |
+            grep -vxF -e GO-2026-5046 -e GO-2026-5047 -e GO-2026-5048 || true)
+          if [ -n "$reached" ]; then
+            go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 -tags e2e ./... || true
+            echo "::error::reached vulnerabilities: $reached"
+            exit 1
+          fi
+
   # Off until the member chart with hub support is released: TESTING.md says how to turn it on.
   e2e:
     if: vars.E2E_ON_KIND == 'true'

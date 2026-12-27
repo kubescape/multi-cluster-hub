@@ -1,22 +1,28 @@
 # Kubescape Hub
 
-The Kubescape Hub is a read-only multi-cluster data plane for
-[Kubescape](https://github.com/kubescape/kubescape). Member clusters stream
-Kubescape CRD data (vulnerability summaries, configuration scan results, …)
-to the hub via a synchronizer, and the hub presents an aggregated,
-latest-state view across the fleet.
+The Kubescape Hub is a read-only multi-cluster data plane for [Kubescape](https://github.com/kubescape/kubescape).
+Member clusters stream Kubescape CRD data (vulnerability summaries, configuration scan results, …) to the hub via a synchronizer, and the hub presents an aggregated, latest-state view across the fleet.
 
-This repository is work in progress. Member clusters can be added and can
-connect. The hub keeps a copy of their objects, follows their changes, and
-serves the copies under `/api/v1/raw`. At every connect, and then at the
-cluster's own interval or the config file's `reconcileInterval` (`1h` by default),
-it catches up on what it missed. It turns away a synchronizer older than `v0.0.175`.
-When a write fails in the object store or the database, the hub closes the cluster's connection and answers 503 while the store cannot be reached; the cluster shows as disconnected, retries with backoff, and catches up when it connects.
+This repository is work in progress. [docs/sync.md](docs/sync.md) says how the hub
+keeps its copy of the member clusters' objects, and what it does when something fails.
 
 ## Running the service
 
-To install the hub on one machine, use the compose bundle in
-[deploy/compose/](deploy/compose/README.md). The rest of this section runs it from source.
+The hub runs in Kubernetes, installed with its Helm chart:
+
+```
+helm install hub deploy/charts/multi-cluster-hub --namespace kubescape-hub --create-namespace
+```
+
+By default it runs one hub process with SQLite and a bundled SeaweedFS store. The
+install prints how to open the UI and read the generated first token.
+[values.yaml](deploy/charts/multi-cluster-hub/values.yaml) explains the other
+settings: Postgres, your own S3 bucket, the ingress, and more replicas.
+
+For a lightweight install on one machine without Kubernetes, use the compose bundle
+in [deploy/compose/](deploy/compose/README.md).
+
+### From source
 
 The hub keeps the objects of the member clusters in an S3 bucket, which must
 exist. Locally, [SeaweedFS](https://github.com/seaweedfs/seaweedfs) is enough:
@@ -44,19 +50,7 @@ For debugging, set `syncDebugLogPath` in the config file. The hub then appends
 every synchronizer message it receives and sends to that file, one JSON line
 each. Off by default: the file holds cluster objects and has no size limit.
 
-## Behind a path prefix
-
-The hub can be published under a path of a shared host, for example
-`https://x.y.z/ks-multi-hub/`. Set that URL as the hub's external address. The
-gateway in front of the hub must then do three things:
-
-- Strip the prefix before it forwards a request to the hub.
-- Redirect `/ks-multi-hub` to `/ks-multi-hub/`. The UI uses relative URLs, and
-  they need the trailing slash.
-- Also route `/api/v3/servicediscovery` at the root of the host to the hub.
-  Member clusters cannot use a path in the hub address yet
-  ([kubescape/backend#70](https://github.com/kubescape/backend/issues/70)), so
-  they fetch service discovery from the root.
+To publish the hub under a path of a shared host, see [docs/path-prefix.md](docs/path-prefix.md).
 
 ## Grafana
 
@@ -70,9 +64,9 @@ Prometheus data source. Its description says how to scrape the hub with the toke
 
 ## Known limitations
 
-- A member cluster that excludes `configmaps` (chart value
-  `synchronizer.excludeKinds`) also hides its list of synced kinds from the
-  hub. The hub then cannot ask again for a kind it holds nothing of.
+- The hub limits neither the kinds nor the number of objects a member cluster sends, so one cluster can fill the stores and lengthen every reconciliation of its own.
+- A member cluster that excludes `configmaps` (chart value `synchronizer.excludeKinds`) also hides its list of synced kinds from the hub. The hub then cannot ask again for a kind it holds nothing of.
+- The hub has not been load-tested with many clusters yet. A run with 50 clusters ([hack/load-run](hack/load-run/README.md)) is planned once the code is public.
 
 ## Tests
 

@@ -97,7 +97,13 @@ func (g *Ingester) describe(key hub.ObjectKey, object []byte) (hub.ObjectMeta, e
 	return hub.ObjectMeta{Key: key, Checksum: checksum, ResourceVersion: parsed.Metadata.ResourceVersion, SyncedAt: time.Now()}, nil
 }
 
+// store keeps a Secret without its values. Its checksum stays that of the cluster's
+// object, so the cluster does not send the object again.
 func (g *Ingester) store(ctx context.Context, meta hub.ObjectMeta, object []byte) error {
+	object, err := Redact(meta.Key.Kind, object)
+	if err != nil {
+		return fmt.Errorf("%w: redact the secret: %w", hub.ErrRefused, err)
+	}
 	blobID, err := g.blobs.Put(ctx, meta.Key, object)
 	if err != nil {
 		return err

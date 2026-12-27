@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net"
+	"strings"
 	"sync"
 	"time"
 
@@ -11,6 +12,8 @@ import (
 	"github.com/gobwas/ws/wsutil"
 	"github.com/kubescape/go-logger"
 	"github.com/kubescape/go-logger/helpers"
+	"github.com/kubescape/multi-cluster-hub/internal/hub"
+	"github.com/kubescape/multi-cluster-hub/internal/ingest"
 	"github.com/kubescape/synchronizer/domain"
 )
 
@@ -42,6 +45,7 @@ func (l *messageLog) record(id domain.ClientIdentifier, direction string, messag
 		Connection: id.ConnectionId,
 		Direction:  direction,
 	}
+	message = redactMessage(message)
 	if json.Valid(message) {
 		record.Message = message
 	} else {
@@ -58,6 +62,39 @@ func (l *messageLog) record(id domain.ClientIdentifier, direction string, messag
 			logger.L().Warning("cannot log a sync message, later failures are not reported", helpers.Error(err))
 		})
 	}
+}
+
+// redactMessage removes the values of a Secret from the object or patch of a sync message,
+// as the hub does before it stores one. A Secret it cannot read loses the whole object.
+func redactMessage(message []byte) []byte {
+	var header struct {
+		Kind *struct{ Group, Version, Resource string }
+	}
+	if json.Unmarshal(message, &header) != nil || header.Kind == nil {
+		return message
+	}
+	kind := hub.Kind{Group: header.Kind.Group, Version: header.Kind.Version, Resource: header.Kind.Resource}
+	var fields map[string]json.RawMessage
+	if !ingest.IsSecret(kind) || json.Unmarshal(message, &fields) != nil {
+		return message
+	}
+	for name, raw := range fields {
+		if !strings.EqualFold(name, "Object") && !strings.EqualFold(name, "Patch") {
+			continue
+		}
+		var text string
+		_ = json.Unmarshal(raw, &text)
+		redacted, err := ingest.Redact(kind, []byte(text))
+		if err != nil {
+			redacted = nil
+		}
+		fields[name], _ = json.Marshal(string(redacted))
+	}
+	redacted, err := json.Marshal(fields)
+	if err != nil {
+		return nil
+	}
+	return redacted
 }
 
 // tap returns conn with every websocket message that passes through it logged.

@@ -135,7 +135,7 @@ function renderApiDetail(e) {
     (e.params.length ? '<div class="api-params">' + e.params.map(apiParamField).join("") + "</div>" : "") +
     (body !== null ? '<label class="modal-label">Request body (JSON)<textarea class="api-body" id="api-body">' +
       esc(body) + "</textarea></label>" : "") +
-    '<div class="modal-actions" style="justify-content:flex-start">' +
+    '<div class="modal-actions api-send-actions">' +
     '<button class="btn btn-primary" id="api-send">Send request</button></div>' +
     '<pre class="helm-cmd raw-yaml hidden" id="api-response"></pre>';
   $("#api-send").addEventListener("click", function () { sendApiRequest(e); });

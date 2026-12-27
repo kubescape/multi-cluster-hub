@@ -3,12 +3,16 @@ package server
 import (
 	"context"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kubescape/multi-cluster-hub/ui"
 )
 
 func TestHealthz(t *testing.T) {
@@ -57,7 +61,35 @@ func TestServesTheUI(t *testing.T) {
 			if !strings.Contains(rec.Body.String(), tt.contains) {
 				t.Errorf("the body lacks %q", tt.contains)
 			}
+			if got := rec.Header().Get("Content-Security-Policy"); got != uiContentSecurityPolicy {
+				t.Errorf("Content-Security-Policy = %q, want %q", got, uiContentSecurityPolicy)
+			}
+			if got := rec.Header().Get("X-Frame-Options"); got != "DENY" {
+				t.Errorf("X-Frame-Options = %q, want DENY", got)
+			}
 		})
+	}
+}
+
+// What the policy of the UI blocks: inline scripts, inline styles and event handler attributes.
+var blockedByThePolicy = regexp.MustCompile(`(?i)<script(\s[^>]*)?>[^<\s]|<style|\sstyle=|\son[a-z]+=|javascript:`)
+
+func TestTheUIKeepsToItsPolicy(t *testing.T) {
+	err := fs.WalkDir(ui.Files, ".", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || !(strings.HasSuffix(path, ".html") || strings.HasSuffix(path, ".js")) {
+			return err
+		}
+		content, err := fs.ReadFile(ui.Files, path)
+		if err != nil {
+			return err
+		}
+		if found := blockedByThePolicy.Find(content); found != nil {
+			t.Errorf("%s holds %q, which the Content-Security-Policy of the UI blocks", path, found)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 

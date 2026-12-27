@@ -891,6 +891,62 @@ func TestAnAnnouncedObjectIsFetchedAndReconciled(t *testing.T) {
 	}
 }
 
+// The hub keeps a Secret without its values, and neither the cluster's checksum nor a pass asks for it again.
+func TestASecretIsKeptWithoutItsValues(t *testing.T) {
+	s := newStores(t)
+	ingester := realIngester(t)
+	hubURL := hubWith(t, s, ingester)
+	account, accessKey := s.register(t, "prod")
+	conn, err := dial(t.Context(), hubURL, account, accessKey, "prod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	receive[domain.Batch](t, conn)
+
+	const object = `{"apiVersion":"v1","kind":"Secret","metadata":{"name":"db","namespace":"default","resourceVersion":"7",` +
+		`"annotations":{"kubectl.kubernetes.io/last-applied-configuration":"{\"data\":{\"password\":\"aHVudGVyMg==\"}}"}},` +
+		`"data":{"password":"aHVudGVyMg=="},"stringData":{"token":"plain-token"}}`
+	const kept = `{"apiVersion":"v1","kind":"Secret","metadata":{"annotations":{},"name":"db","namespace":"default","resourceVersion":"7"}}`
+	checksum, err := storageutils.CanonicalHash([]byte(object))
+	if err != nil {
+		t.Fatal(err)
+	}
+	secrets := domain.Kind{Version: "v1", Resource: "secrets"}
+	put := domain.EventPutObject
+	send(t, conn, domain.PutObject{Event: &put, Kind: &secrets, Namespace: "default", Name: "db", Checksum: checksum, Object: object, MsgId: "1"})
+	key := hub.ObjectKey{Cluster: account, Kind: hub.Kind{Version: "v1", Resource: "secrets"}, Namespace: "default", Name: "db"}
+	eventually(t, "the hub holds the secret without its values", func() bool {
+		got, err := ingester.Get(t.Context(), key)
+		return err == nil && string(got) == kept
+	})
+
+	// The hub answers in order: the first request it sends is for the probe, not for the secret.
+	announce := domain.EventNewChecksum
+	send(t, conn, domain.NewChecksum{Event: &announce, Kind: &secrets, Namespace: "default", Name: "db", Checksum: checksum, MsgId: "2"})
+	send(t, conn, domain.NewChecksum{Event: &announce, Kind: &configMaps, Namespace: "default", Name: "probe", Checksum: "x", MsgId: "3"})
+	if request := receive[domain.GetObject](t, conn); request.Name != "probe" {
+		t.Fatalf("the hub asked for %q, want only the probe: the cluster's checksum of the secret must match", request.Name)
+	}
+
+	again, err := dial(t.Context(), hubURL, account, accessKey, "prod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	for range 2 {
+		batch := receive[domain.Batch](t, again)
+		if batch.Kind == nil || batch.Kind.Resource != "secrets" {
+			continue
+		}
+		if batch.Items == nil || len(batch.Items.NewChecksum) != 1 || batch.Items.NewChecksum[0].Name != "db" || batch.Items.NewChecksum[0].ResourceVersion != 7 {
+			t.Fatalf("the hub sent %+v, want default/db at the cluster's resource version 7", batch)
+		}
+		return
+	}
+	t.Fatal("the pass at connect sent no batch of secrets")
+}
+
 func TestANewerConnectionReplacesTheOlder(t *testing.T) {
 	s := newStores(t)
 	hubURL := hubWith(t, s, newRecordingIngester())

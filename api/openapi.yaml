@@ -573,6 +573,7 @@ paths:
       tags: [raw]
       operationId: getObject
       summary: One synced object, as the cluster sent it.
+      description: A Secret comes without its values. The hub drops `data`, `stringData` and the annotation `kubectl.kubernetes.io/last-applied-configuration` before it stores one.
       parameters:
         - $ref: "#/components/parameters/ClusterPath"
         - $ref: "#/components/parameters/GroupPath"

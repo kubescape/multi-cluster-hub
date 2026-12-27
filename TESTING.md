@@ -19,6 +19,15 @@ Each test creates its own bucket and, on Postgres, its own database, and
 removes them at the end. The store tests run on SQLite and on Postgres.
 CI starts both servers the same way.
 
+## Known vulnerabilities
+
+The job `vulncheck` of CI fails when the code reaches a known vulnerability,
+except those it allows by name, which have no fix. Run the same scan locally:
+
+```
+go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 -tags e2e ./...
+```
+
 ## End-to-end tests
 
 `go test -tags e2e -count=1 ./e2e` also needs `kubectl` and the cluster of the

@@ -28,6 +28,7 @@
 .api-params label { font-size: 12.5px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
 .method-put, .method-post, .method-patch { color: #8a5a00; background: #fbeccb; }
 .method-delete { color: #a32020; background: #fbdede; }
+.modal-actions.api-send-actions { justify-content: flex-start; }
 .api-tag { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 16px 0 6px; }
 .api-body { display: block; width: 100%; min-height: 110px; font-family: monospace; font-size: 13px; margin-top: 4px; }
 .api-params input, .api-params select {

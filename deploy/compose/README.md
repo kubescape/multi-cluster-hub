@@ -71,5 +71,8 @@ path prefix" in the [main README](../../README.md).
   is more than one link deep.
 - **The hub's volume is `/home/nonroot`.** The image is distroless and runs as
   `nonroot`, which can write only to its home. `databasePath` is relative to it.
+- **The hub's container is read-only,** without capabilities, and cannot gain
+  privileges. It writes only to its volume and to `/tmp`, so a `syncDebugLogPath`
+  must be under `/home/nonroot` too.
 - **`hub-health` is a separate container,** because the hub's image has no shell
   and no curl to run a healthcheck.
