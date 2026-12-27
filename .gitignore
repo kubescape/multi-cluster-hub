@@ -4,3 +4,4 @@ node_modules/
 /plan/
 /multi-cluster-hub
 /hub.db*
+/.claude/worktrees/
