@@ -1,83 +1,64 @@
-# Kubescape Hub
+# Kubescape Multi-Cluster Hub
 
-The Kubescape Hub is a read-only multi-cluster data plane for [Kubescape](https://github.com/kubescape/kubescape).
-Member clusters stream Kubescape CRD data (vulnerability summaries, configuration scan results, …) to the hub via a synchronizer, and the hub presents an aggregated, latest-state view across the fleet.
+The Kubescape Multi-Cluster Hub shows the [Kubescape](https://github.com/kubescape/kubescape)
+results of many clusters in one place: one UI, one REST API and one `/metrics`.
+Each member cluster runs the standard Kubescape operator chart and streams its results
+to the hub. The hub is read-only: it never writes to a member cluster.
 
-This repository is work in progress. [docs/sync.md](docs/sync.md) says how the hub
-keeps its copy of the member clusters' objects, and what it does when something fails.
+![Install the hub, connect a cluster, see its results](docs/images/quickstart.gif)
 
-## Running the service
+## Quick start
 
-The hub runs in Kubernetes, installed with its Helm chart:
+You need a Kubernetes cluster, Helm 3, `kubectl`, `curl` and `jq`. These three steps
+install the hub and connect the cluster it runs in.
 
-```
-helm install hub deploy/charts/multi-cluster-hub --namespace kubescape-hub --create-namespace
-```
+**1. Install the hub** with a token of your own:
 
-By default it runs one hub process with SQLite and a bundled SeaweedFS store. The
-install prints how to open the UI and read the generated first token.
-[values.yaml](deploy/charts/multi-cluster-hub/values.yaml) explains the other
-settings: Postgres, your own S3 bucket, the ingress, and more replicas.
-
-For a lightweight install on one machine without Kubernetes, use the compose bundle
-in [deploy/compose/](deploy/compose/README.md).
-
-### From source
-
-The hub keeps the objects of the member clusters in an S3 bucket, which must
-exist. Locally, [SeaweedFS](https://github.com/seaweedfs/seaweedfs) is enough:
-
-```
-docker run -d --rm --name hub-test-s3 -p 127.0.0.1:8333:8333 docker.io/chrislusf/seaweedfs:4.57 server -s3
-curl -X PUT http://127.0.0.1:8333/kubescape-hub
-go run ./cmd/multi-cluster-hub -config configuration/config.json -secret-config configuration/secret-config.json
+```sh
+git clone https://github.com/kubescape/multi-cluster-hub.git && cd multi-cluster-hub
+export TOKEN=$(LC_ALL=C tr -dc A-Za-z0-9 < /dev/urandom | head -c 40)
+helm install multi-cluster-hub deploy/charts/multi-cluster-hub \
+  --namespace kubescape-hub --create-namespace \
+  --set hubToken.initial=value --set hubToken.value=$TOKEN \
+  --set config.externalAddress=http://multi-cluster-hub.kubescape-hub.svc:8080
+kubectl rollout status deployment/multi-cluster-hub --namespace kubescape-hub
 ```
 
-The UI is then at http://localhost:8080/. It is plain HTML, CSS and JavaScript
-in [ui/](ui/), with no build step, and it is embedded in the hub binary.
-A new hub has no token: its first visitor sets one in the UI, so do that
-before the hub is public. The token then guards the UI, the API and `/metrics`
-(`"metricsWithoutToken": true` in the config file opens that one). To reset a
-lost token, delete the row `hubTokenHash` of the `settings` table.
+**2. Add a cluster.** The hub returns the Helm command that connects it:
 
-The static configuration comes from two JSON files, with samples in
-[configuration/](configuration/). `/etc/config/config.json` holds the plain
-settings. `/etc/secret-config/config.json` holds the secrets, such as the keys
-of the object store. Environment variables are only for local tweaks:
-`KS_LOGGER_NAME` and `KS_LOGGER_LEVEL` override the log settings of the file.
+```sh
+kubectl port-forward --namespace kubescape-hub service/multi-cluster-hub 8080 >/dev/null 2>&1 &
+export HUB=http://localhost:8080
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -d '{"name": "my-cluster"}' \
+  $HUB/api/v1/clusters | jq -r .helmCommand > connect.sh
+```
 
-For debugging, set `syncDebugLogPath` in the config file. The hub then appends
-every synchronizer message it receives and sends to that file, one JSON line
-each. Off by default: the file holds cluster objects and has no size limit.
+**3. Run the command in the member cluster.** It installs the Kubescape operator:
 
-To publish the hub under a path of a shared host, see [docs/path-prefix.md](docs/path-prefix.md).
+```sh
+helm repo add kubescape https://kubescape.github.io/helm-charts/
+sh connect.sh && rm connect.sh
+curl -s -H "Authorization: Bearer $TOKEN" $HUB/api/v1/clusters \
+  | jq -r '.items[] | "\(.name) \(.status)"'
+```
 
-## Grafana
+Within a minute the last command prints `my-cluster Connected`. Open
+http://localhost:8080/ and sign in with the token (`echo $TOKEN`). Vulnerabilities and
+compliance scores follow once Kubescape has scanned the cluster, after a few minutes.
 
-[deploy/grafana/kubescape-hub.json](deploy/grafana/kubescape-hub.json) is a
-dashboard on the hub's `/metrics`, for Grafana 10.4 or later. Import it and pick a
-Prometheus data source. Its description says how to scrape the hub with the token.
+To connect other clusters, give the hub an address they reach
+([reachability.md](docs/reachability.md)), then [connect them](docs/connect.md).
 
-![Clusters](deploy/grafana/clusters.png)
-![Vulnerabilities](deploy/grafana/vulnerabilities.png)
-![Compliance](deploy/grafana/compliance.png)
+## Documentation
 
-## Known limitations
-
-- The hub limits neither the kinds nor the number of objects a member cluster sends, so one cluster can fill the stores and lengthen every reconciliation of its own.
-- A member cluster that excludes `configmaps` (chart value `synchronizer.excludeKinds`) also hides its list of synced kinds from the hub. The hub then cannot ask again for a kind it holds nothing of.
-- The hub has not been load-tested with many clusters yet. A run with 50 clusters ([hack/load-run](hack/load-run/README.md)) is planned once the code is public.
-
-## Tests
-
-[TESTING.md](TESTING.md) says what the tests need and how to run them: the
-unit and store tests need an S3 store and a Postgres server, and the
-end-to-end tests need a cluster.
-
-## Branches and pipeline
-
-- Pull requests to `staging` and `main` run vet, tests, and an image build.
-- A push to `staging` pushes the image to `ghcr.io` and sets it in
-  `deploy/staging/values.yaml`.
-- Merging `staging` into `main` opens a pull request that sets the same image
-  in `deploy/prod/values.yaml`. The Kubescape maintainers are asked to review it.
+1. [Install the hub on Kubernetes](docs/install.md), and its
+   [options](docs/install-options.md): Postgres, your own bucket, more replicas.
+   Or [on one machine with compose](deploy/compose/README.md).
+2. [Make it reachable](docs/reachability.md): the external address, an ingress,
+   websockets, a path prefix.
+3. [Connect a cluster](docs/connect.md), and
+   [what changes in the member cluster](docs/member-cluster.md).
+4. [Use the API](docs/api.md), and [metrics and the Grafana dashboard](docs/metrics.md).
+5. [How the hub keeps its copy](docs/sync.md), and what it does when something fails.
+6. [Known limitations](docs/limits.md).
+7. [Develop the hub](docs/development.md): run it from source, tests, the pipeline.

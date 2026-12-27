@@ -1,6 +1,8 @@
 # The hub on one machine
 
-This directory runs the hub with compose, for a VM or any single host:
+This directory runs the Kubescape Multi-Cluster Hub with compose, for a VM or any
+single host. To connect clusters afterwards, see [docs/connect.md](../../docs/connect.md).
+It runs:
 
 - the hub, on SQLite;
 - [SeaweedFS](https://github.com/seaweedfs/seaweedfs) as its S3 store;
@@ -60,8 +62,8 @@ does not start and its log says why.
 ## TLS and a reverse proxy
 
 This bundle serves plain HTTP. A reverse proxy for TLS must pass websockets and keep
-them open: member clusters ping every 50 seconds. For a path prefix, see "Behind a
-path prefix" in the [main README](../../README.md).
+them open: member clusters ping every 50 seconds. For a path prefix, see
+[reachability.md](../../docs/reachability.md#behind-a-path-prefix).
 
 ## Why it looks this way
 
