@@ -112,8 +112,21 @@ func routes(opts Options) []route {
 		{"GET /api/v1/openapi.yaml", document("application/yaml", api.OpenAPI)},
 		{"GET /api/v1/openapi.json", document("application/json", api.OpenAPIJSON)},
 		{metricsRoute, metrics(opts.Registry, opts.Objects, opts.Vulnerabilities, opts.Compliance)},
-		{"GET /", http.FileServerFS(ui.Files)},
+		{"GET /", uiHeaders(http.FileServerFS(ui.Files))},
 	}
+}
+
+// uiContentSecurityPolicy lets the UI's pages load only the hub's own files, so that
+// text from a member cluster that escaped the page's escaping still cannot run.
+const uiContentSecurityPolicy = "default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+
+// uiHeaders keeps the UI's pages from running foreign code and from being framed by another site.
+func uiHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Security-Policy", uiContentSecurityPolicy)
+		w.Header().Set("X-Frame-Options", "DENY")
+		next.ServeHTTP(w, r)
+	})
 }
 
 // document serves fixed content.

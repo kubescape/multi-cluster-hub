@@ -170,6 +170,44 @@ func TestTapLogsSentMessages(t *testing.T) {
 	}
 }
 
+// The log holds Secrets without their values, as the hub stores them.
+func TestTapRedactsSecrets(t *testing.T) {
+	tapped, peer, log := tapPipe(t)
+	go func() { _, _ = io.Copy(io.Discard, peer) }()
+	secrets := domain.Kind{Version: "v1", Resource: "secrets"}
+	put, patch := domain.EventPutObject, domain.EventPatchObject
+	const secret = `{"metadata":{"name":"db","annotations":{"kubectl.kubernetes.io/last-applied-configuration":"{\"data\":{\"password\":\"c2VjcmV0LTE=\"}}"}},"data":{"password":"c2VjcmV0LTI="}}`
+	for _, message := range []any{
+		domain.PutObject{Event: &put, Kind: &secrets, Name: "db", Object: secret},
+		domain.PatchObject{Event: &patch, Kind: &secrets, Name: "db", Patch: `{"stringData":{"token":"secret-3"}}`},
+		domain.PutObject{Event: &put, Kind: &secrets, Name: "db", Object: `not json, secret-4`},
+		domain.PutObject{Event: &put, Kind: &demoKind, Name: "demo", Object: demoObject},
+	} {
+		data, err := json.Marshal(message)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := ws.WriteFrame(tapped, ws.NewBinaryFrame(data)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	messages := waitForMessages(t, log, 4)
+	for i, name := range []string{"db", "db", "db", "demo"} {
+		if messages[i].Message.Name != name {
+			t.Errorf("message %d names %q, want %q", i, messages[i].Message.Name, name)
+		}
+	}
+	text := log.buffer.String()
+	for _, value := range []string{"c2VjcmV0LTE=", "c2VjcmV0LTI=", "secret-3", "secret-4"} {
+		if strings.Contains(text, value) {
+			t.Errorf("the log holds the secret value %s:\n%s", value, text)
+		}
+	}
+	if !strings.Contains(text, `\"k\":\"v1\"`) {
+		t.Errorf("the log lost the data of a config map:\n%s", text)
+	}
+}
+
 // Bytes that are not websocket frames still pass, and nothing waits for the log.
 func TestTapPassesWhatItCannotParse(t *testing.T) {
 	tapped, peer, log := tapPipe(t)

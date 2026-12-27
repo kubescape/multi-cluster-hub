@@ -14,6 +14,10 @@ services:
       - ./config.json:/etc/config/config.json:ro
       - ./secret-config.json:/etc/secret-config/config.json:ro
       - hub-data:/home/nonroot
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
 
   # The hub's image has no shell or curl for a healthcheck.
   hub-health:

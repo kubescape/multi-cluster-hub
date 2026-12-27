@@ -1,4 +1,4 @@
-FROM --platform=$BUILDPLATFORM golang:1.27.4-trixie AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27.5-trixie AS builder
 
 ENV GO111MODULE=on CGO_ENABLED=0
 WORKDIR /work
@@ -14,7 +14,7 @@ RUN --mount=target=. \
     echo '{"Replace":{"/work/internal/frameworks/regolibrary.json":"/tmp/regolibrary.json"}}' > /tmp/overlay.json && \
     GOOS=$TARGETOS GOARCH=$TARGETARCH go build -overlay /tmp/overlay.json -o /out/multi-cluster-hub ./cmd/multi-cluster-hub
 
-FROM gcr.io/distroless/static-debian13:nonroot
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 
 COPY --from=builder /out/multi-cluster-hub /usr/bin/multi-cluster-hub
 
