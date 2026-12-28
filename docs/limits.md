@@ -2,10 +2,6 @@
 
 ## Member clusters
 
-- Member clusters cannot use a path in the hub's address
-  ([kubescape/backend#70](https://github.com/kubescape/backend/issues/70)).
-  Behind a path prefix, the gateway must also route service discovery at the root of
-  the host. See [reachability.md](reachability.md#behind-a-path-prefix).
 - A member that excludes `configmaps` also hides its list of synced kinds from the hub.
   The hub then cannot ask again for a kind of which it holds nothing.
 - A kind that a member stops sending stays in the hub until the cluster is removed.

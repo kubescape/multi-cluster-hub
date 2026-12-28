@@ -71,7 +71,3 @@ The gateway or ingress controller must then:
 - redirect `/ks-multi-hub` to `/ks-multi-hub/`, because the UI uses relative URLs;
 - route `/api/v3/servicediscovery` at the root of the host to the hub.
   The chart's ingress adds this route.
-
-The one limit: member clusters cannot use a path in the hub address yet
-([kubescape/backend#70](https://github.com/kubescape/backend/issues/70)). Their Helm
-command gets the host only, and they fetch service discovery at the root of the host.

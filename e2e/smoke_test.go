@@ -7,12 +7,15 @@ import (
 	"flag"
 	"net"
 	"net/http"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -71,6 +74,53 @@ func TestMemberClusterConnects(t *testing.T) {
 	if response.StatusCode != http.StatusUnauthorized {
 		t.Errorf("GET /api/v1/clusters without the hub token = %d, want 401", response.StatusCode)
 	}
+}
+
+// A member cluster connects to a hub that a gateway publishes under a path prefix.
+// The gateway answers 404 outside the prefix, so service discovery at the root of
+// the host fails: the member must keep the prefix for every request.
+func TestMemberClusterConnectsBehindAPathPrefix(t *testing.T) {
+	const prefix = "/ks-multi-hub"
+	listener, err := net.Listen("tcp", net.JoinHostPort(testHost(t), "0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub := startHubAt(t, *syncDebugLog, "http://"+listener.Addr().String()+prefix)
+	target, err := url.Parse(hub.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
+		r.SetURL(target)
+		r.Out.URL.Path = strings.TrimPrefix(r.In.URL.Path, prefix)
+		r.Out.URL.RawPath = ""
+	}}
+	var mu sync.Mutex
+	var refused []string
+	gateway := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, prefix+"/") {
+			mu.Lock()
+			if len(refused) < 20 {
+				refused = append(refused, r.Method+" "+r.URL.Path)
+			}
+			mu.Unlock()
+			http.NotFound(w, r)
+			return
+		}
+		proxy.ServeHTTP(w, r)
+	})}
+	go gateway.Serve(listener)
+	t.Cleanup(func() {
+		gateway.Close()
+		if t.Failed() {
+			mu.Lock()
+			defer mu.Unlock()
+			t.Logf("requests the gateway answered with 404: %q", refused)
+		}
+	})
+	t.Logf("the gateway publishes the hub at http://%s%s/", listener.Addr(), prefix)
+
+	connectCluster(t, hub)
 }
 
 // connectCluster installs the chart with the Helm command of the hub and waits
@@ -257,15 +307,27 @@ func writeJSON(t *testing.T, path string, content any) {
 	}
 }
 
+// testHost returns the local address the cluster reaches this machine at.
+func testHost(t *testing.T) string {
+	if *hubHost != "" {
+		return *hubHost
+	}
+	return outboundIP(t)
+}
+
 // startHub builds the hub and runs it on a free port of this machine, with a
 // bucket of its own in the test store. With syncLog set, the hub's debug mode
 // writes every sync message to that file.
 func startHub(t *testing.T, syncLog string) *hubProcess {
 	t.Helper()
-	host := *hubHost
-	if host == "" {
-		host = outboundIP(t)
-	}
+	return startHubAt(t, syncLog, "")
+}
+
+// startHubAt is startHub with externalAddress, when not empty, as the address
+// member clusters reach the hub at, such as a gateway in front of it.
+func startHubAt(t *testing.T, syncLog, externalAddress string) *hubProcess {
+	t.Helper()
+	host := testHost(t)
 	dir := t.TempDir()
 	hub := &hubProcess{
 		binary:           filepath.Join(dir, "multi-cluster-hub"),
@@ -283,12 +345,15 @@ func startHub(t *testing.T, syncLog string) *hubProcess {
 	address := listener.Addr().String()
 	listener.Close()
 	hub.url = "http://" + address
+	if externalAddress == "" {
+		externalAddress = hub.url
+	}
 
 	bucket := s3storetest.NewBucket(t)
 	hub.bucket = bucket
 	settings := map[string]any{
 		"listenAddress":   address,
-		"externalAddress": hub.url,
+		"externalAddress": externalAddress,
 		"objectStore":     map[string]string{"endpoint": bucket.Endpoint, "region": bucket.Region, "bucket": bucket.Name},
 		"logLevel":        "info",
 		"loggerName":      "zap",

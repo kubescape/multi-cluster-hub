@@ -307,8 +307,9 @@ func TestHelmCommandServerValue(t *testing.T) {
 		{"https://hub.example.com:8443", "--set server=hub.example.com:8443 \\"},
 		{"http://172.31.75.164:8765", "--set server=http://172.31.75.164:8765 \\"},
 		{"http://[::1]:8765", "--set server='http://[::1]:8765' \\"},
-		{"https://x.y.z/ks-multi-hub", "--set server=x.y.z \\"},
-		{"http://x.y.z:8080/ks-multi-hub", "--set server=http://x.y.z:8080 \\"},
+		{"https://x.y.z/ks-multi-hub", "--set server=x.y.z/ks-multi-hub \\"},
+		{"http://x.y.z:8080/ks-multi-hub", "--set server=http://x.y.z:8080/ks-multi-hub \\"},
+		{"https://x.y.z/team_a/ks-multi.hub", "--set server=x.y.z/team_a/ks-multi.hub \\"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.externalAddress, func(t *testing.T) {

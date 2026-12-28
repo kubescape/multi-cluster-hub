@@ -6,7 +6,7 @@ as the release `kubescape` in the namespace `kubescape`. It sets these values:
 | Value | Effect |
 |---|---|
 | `clusterName` | The cluster's name in the hub. |
-| `server` | The hub's host. A bare host means HTTPS; `http://` is kept as given. Every component then asks the hub for service discovery. |
+| `server` | The hub's host, with its path prefix if it has one. A bare host means HTTPS; `http://` is kept as given. Every component then asks the hub for service discovery. |
 | `account`, `accessKey` | The cluster's credentials, kept in the Secret `cloud-secret`. |
 | `capabilities.syncVulnerabilities=enable` | The synchronizer also sends the vulnerability manifests, their summaries and the VEX documents. |
 | `capabilities.syncConfigurationScanSummaries=enable` | It also sends the configuration-scan summaries of the workloads. |

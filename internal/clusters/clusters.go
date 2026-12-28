@@ -161,10 +161,13 @@ func Interval(cluster hub.Cluster, fallback time.Duration) time.Duration {
 	return fallback
 }
 
+// HelmCommand keeps the path of the external address in `server`: behind a
+// path prefix, the member fetches service discovery under that prefix. The chart
+// takes https when `server` has no scheme, so only http is written out.
 func HelmCommand(externalAddress *url.URL, cluster hub.Cluster, accessKey string) string {
-	server := externalAddress.Host
+	server := externalAddress.Host + externalAddress.Path
 	if externalAddress.Scheme == "http" {
-		server = "http://" + externalAddress.Host
+		server = "http://" + server
 	}
 	return strings.Join([]string{
 		`helm upgrade --install kubescape kubescape/kubescape-operator \`,
