@@ -18,9 +18,7 @@
 - It is single-tenant: one token for everyone, with no users and no roles.
   Every holder of the token can add and remove clusters.
 - SQLite allows one hub process. More need Postgres.
-- The hub does not move data between SQLite and Postgres, or between buckets.
-  A change of either starts an empty hub, and every cluster must be added again.
-  The empty hub may also have no token: check the UI at once, and set one.
+- Changing the database (SQLite or Postgres) or the bucket of an installed hub is not supported. Choose them at install.
 - Removing a cluster always purges its data. There is no removal that keeps it.
 - Once the external address is set on the Settings page, the chart's value no longer
   changes it.
