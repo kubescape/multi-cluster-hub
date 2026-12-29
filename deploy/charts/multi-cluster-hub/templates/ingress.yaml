@@ -3,20 +3,13 @@
 {{- if and $ingress.pathPrefix (not (regexMatch "^(/[A-Za-z0-9._-]+)+$" $ingress.pathPrefix)) }}
 {{- fail "ingress.pathPrefix: a path such as /ks-multi-hub, without a trailing slash" }}
 {{- end }}
-{{- $routes := list (dict "name" (include "hub.fullname" .) "path" ($ingress.pathPrefix | default "/") "type" "Prefix" "annotations" $ingress.annotations) }}
-{{- if $ingress.pathPrefix }}
-{{- /* Member clusters ask service discovery at the host root. The prefix annotations must not apply to it. */}}
-{{- $routes = append $routes (dict "name" (printf "%s-servicediscovery" (include "hub.fullname" .)) "path" "/api/v3/servicediscovery" "type" "Exact" "annotations" dict) }}
-{{- end }}
-{{- range $routes }}
----
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: {{ .name }}
+  name: {{ include "hub.fullname" . }}
   labels:
-    {{- include "hub.labels" $ | nindent 4 }}
-  {{- with .annotations }}
+    {{- include "hub.labels" . | nindent 4 }}
+  {{- with $ingress.annotations }}
   annotations:
     {{- toYaml . | nindent 4 }}
   {{- end }}
@@ -38,12 +31,11 @@ spec:
       {{- end }}
       http:
         paths:
-          - path: {{ .path }}
-            pathType: {{ .type }}
+          - path: {{ $ingress.pathPrefix | default "/" }}
+            pathType: Prefix
             backend:
               service:
-                name: {{ include "hub.fullname" $ }}
+                name: {{ include "hub.fullname" . }}
                 port:
                   name: http
-{{- end }}
 {{- end }}

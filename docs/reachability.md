@@ -68,6 +68,4 @@ set the whole URL as the external address.
 The gateway or ingress controller must then:
 
 - strip the prefix before it forwards a request to the hub;
-- redirect `/ks-multi-hub` to `/ks-multi-hub/`, because the UI uses relative URLs;
-- route `/api/v3/servicediscovery` at the root of the host to the hub.
-  The chart's ingress adds this route.
+- redirect `/ks-multi-hub` to `/ks-multi-hub/`, because the UI uses relative URLs.

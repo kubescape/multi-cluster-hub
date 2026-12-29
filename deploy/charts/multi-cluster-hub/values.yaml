@@ -124,8 +124,6 @@ ingress:
   host: ""
   # A path such as /ks-multi-hub to publish the hub under. The controller must strip it
   # (an annotation or a middleware, see docs/reachability.md) and redirect /ks-multi-hub to /ks-multi-hub/.
-  # The chart then also routes /api/v3/servicediscovery at the host root to the hub,
-  # because member clusters cannot use a path in the hub address yet.
   pathPrefix: ""
   tls:
     # A TLS secret for the host. It makes the derived external address https.

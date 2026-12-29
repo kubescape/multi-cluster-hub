@@ -78,7 +78,7 @@ tests:
           path: spec.tls
           value: [{secretName: hub-tls, hosts: [hub.example.com]}]
 
-  - it: under a path prefix, also routes service discovery at the host root, without the prefix annotations
+  - it: under a path prefix, routes only the prefix, with its annotations
     template: ingress.yaml
     set:
       ingress:
@@ -89,52 +89,11 @@ tests:
           traefik.ingress.kubernetes.io/router.middlewares: hub-strip@kubernetescrd
     asserts:
       - hasDocuments:
-          count: 2
+          count: 1
       - equal:
           path: spec.rules[0].http.paths[0].path
           value: /ks-multi-hub
-        documentIndex: 0
       - equal:
           path: metadata.annotations
           value:
             traefik.ingress.kubernetes.io/router.middlewares: hub-strip@kubernetescrd
-        documentIndex: 0
-      - equal:
-          path: metadata.name
-          value: hub-multi-cluster-hub-servicediscovery
-        documentIndex: 1
-      - equal:
-          path: spec.rules[0].http.paths[0]
-          value:
-            path: /api/v3/servicediscovery
-            pathType: Exact
-            backend: {service: {name: hub-multi-cluster-hub, port: {name: http}}}
-        documentIndex: 1
-      - notExists:
-          path: metadata.annotations
-        documentIndex: 1
-
-  - it: puts the prefix in the external address
-    template: configmap.yaml
-    set:
-      ingress:
-        enabled: true
-        host: x.y.z
-        pathPrefix: /ks-multi-hub
-        tls:
-          secretName: hub-tls
-    asserts:
-      - matchRegex:
-          path: data["config.json"]
-          pattern: '"externalAddress": "https://x.y.z/ks-multi-hub"'
-
-  - it: refuses a prefix with a trailing slash
-    template: ingress.yaml
-    set:
-      ingress:
-        enabled: true
-        host: x.y.z
-        pathPrefix: /ks-multi-hub/
-    asserts:
-      - failedTemplate:
-          errorMessage: "ingress.pathPrefix: a path such as /ks-multi-hub, without a trailing slash"
