@@ -6,6 +6,10 @@ image:
   repository: ghcr.io/kubescape/multi-cluster-hub
   # Empty means the chart's appVersion.
   tag: ""
+  # A digest, sha256:..., wins over the tag. The released chart sets one for every image, so
+  # an image cannot change under its tag. To run another image, set its digest, or set
+  # digest: "" and a tag.
+  digest: ""
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
@@ -48,6 +52,8 @@ hubToken:
   image:
     repository: docker.io/curlimages/curl
     tag: "8.23.0"
+    # Wins over the tag, as image.digest does.
+    digest: ""
     pullPolicy: IfNotPresent
 
 # Without existingSecret, a Job of the release generates the SeaweedFS keys, the bundled Postgres
@@ -86,6 +92,8 @@ postgres:
     image:
       repository: docker.io/library/postgres
       tag: "18.7-alpine"
+      # Wins over the tag, as image.digest does.
+      digest: ""
       pullPolicy: IfNotPresent
     persistence:
       size: 8Gi
@@ -113,6 +121,8 @@ seaweedfs:
   image:
     repository: docker.io/chrislusf/seaweedfs
     tag: "4.57"
+    # Wins over the tag, as image.digest does.
+    digest: ""
     pullPolicy: IfNotPresent
   persistence:
     size: 10Gi

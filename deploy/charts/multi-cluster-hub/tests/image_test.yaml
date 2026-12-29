@@ -1,0 +1,164 @@
+suite: the images, by tag or by digest
+release:
+  name: hub
+  namespace: hub
+# The release workflow sets appVersion from the tag; this keeps the tests apart from it.
+chart:
+  version: 1.2.3
+  appVersion: 1.2.3
+tests:
+  - it: runs the hub image of the chart's appVersion by default, so a released chart runs its own image
+    template: deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/kubescape/multi-cluster-hub:1.2.3
+
+  - it: follows the appVersion of another chart release
+    template: deployment.yaml
+    chart:
+      version: 2.0.0-rc.1
+      appVersion: 2.0.0-rc.1
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/kubescape/multi-cluster-hub:2.0.0-rc.1
+
+  - it: takes the appVersion when the hub's tag is set but empty
+    template: deployment.yaml
+    set:
+      image.tag: ""
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/kubescape/multi-cluster-hub:1.2.3
+
+  - it: takes the appVersion with a hub image of another repository
+    template: deployment.yaml
+    set:
+      image.repository: registry.example.com/hub
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: registry.example.com/hub:1.2.3
+
+  - it: runs the hub tag that is set, not the appVersion
+    template: deployment.yaml
+    set:
+      image.tag: sha-0123456789ab
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/kubescape/multi-cluster-hub:sha-0123456789ab
+
+  - it: runs the hub by digest when one is set, without the tag
+    template: deployment.yaml
+    set:
+      image.tag: sha-0123456789ab
+      image.digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/kubescape/multi-cluster-hub@sha256:1111111111111111111111111111111111111111111111111111111111111111
+
+  - it: refuses a digest that is not sha256:<64 hex>
+    template: deployment.yaml
+    set:
+      image.digest: "1111"
+    asserts:
+      - failedTemplate:
+          errorMessage: 'ghcr.io/kubescape/multi-cluster-hub: the digest "1111" is not sha256:<64 hex>'
+
+  - it: runs the bundled SeaweedFS by tag by default, in its Deployment, the bucket Job and the hub's wait
+    set:
+      seaweedfs.image.tag: "9.9"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: docker.io/chrislusf/seaweedfs:9.9
+        template: seaweedfs.yaml
+        documentSelector: {path: kind, value: Deployment}
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: docker.io/chrislusf/seaweedfs:9.9
+        template: bucket-job.yaml
+      - equal:
+          path: spec.template.spec.initContainers[0].image
+          value: docker.io/chrislusf/seaweedfs:9.9
+        template: deployment.yaml
+
+  - it: runs the bundled SeaweedFS by digest when one is set, everywhere
+    set:
+      seaweedfs.image.digest: sha256:2222222222222222222222222222222222222222222222222222222222222222
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: docker.io/chrislusf/seaweedfs@sha256:2222222222222222222222222222222222222222222222222222222222222222
+        template: seaweedfs.yaml
+        documentSelector: {path: kind, value: Deployment}
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: docker.io/chrislusf/seaweedfs@sha256:2222222222222222222222222222222222222222222222222222222222222222
+        template: bucket-job.yaml
+      - equal:
+          path: spec.template.spec.initContainers[0].image
+          value: docker.io/chrislusf/seaweedfs@sha256:2222222222222222222222222222222222222222222222222222222222222222
+        template: deployment.yaml
+
+  - it: runs the bundled Postgres by tag by default, in its Deployment and the hub's wait
+    set:
+      postgres.bundled.enabled: true
+      postgres.bundled.image.tag: 99-alpine
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: docker.io/library/postgres:99-alpine
+        template: postgres.yaml
+        documentSelector: {path: kind, value: Deployment}
+      - equal:
+          path: spec.template.spec.initContainers[0].image
+          value: docker.io/library/postgres:99-alpine
+        template: deployment.yaml
+
+  - it: runs the bundled Postgres by digest when one is set, everywhere
+    set:
+      postgres.bundled.enabled: true
+      postgres.bundled.image.digest: sha256:3333333333333333333333333333333333333333333333333333333333333333
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: docker.io/library/postgres@sha256:3333333333333333333333333333333333333333333333333333333333333333
+        template: postgres.yaml
+        documentSelector: {path: kind, value: Deployment}
+      - equal:
+          path: spec.template.spec.initContainers[0].image
+          value: docker.io/library/postgres@sha256:3333333333333333333333333333333333333333333333333333333333333333
+        template: deployment.yaml
+
+  - it: runs the Jobs' curl image by tag by default
+    set:
+      hubToken.image.tag: "9.9.9"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: docker.io/curlimages/curl:9.9.9
+        template: token-job.yaml
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: docker.io/curlimages/curl:9.9.9
+        template: secrets-job.yaml
+        documentSelector: {path: kind, value: Job}
+
+  - it: runs the Jobs' curl image by digest when one is set
+    set:
+      hubToken.image.digest: sha256:4444444444444444444444444444444444444444444444444444444444444444
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: docker.io/curlimages/curl@sha256:4444444444444444444444444444444444444444444444444444444444444444
+        template: token-job.yaml
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: docker.io/curlimages/curl@sha256:4444444444444444444444444444444444444444444444444444444444444444
+        template: secrets-job.yaml
+        documentSelector: {path: kind, value: Job}

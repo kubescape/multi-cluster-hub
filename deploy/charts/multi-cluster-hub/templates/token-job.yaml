@@ -30,7 +30,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: set-token
-          image: {{ printf "%s:%s" .Values.hubToken.image.repository .Values.hubToken.image.tag }}
+          image: {{ include "hub.curlImage" . }}
           imagePullPolicy: {{ .Values.hubToken.image.pullPolicy }}
           # The token goes to curl on stdin, so it stays out of argv.
           # 204: set. 401: someone set a token between the GET and the PUT.

@@ -2,7 +2,7 @@
 
 These options change [the default install](install.md). Pick the database and the
 store before you connect clusters: the hub does not move data from one to another.
-Each setting has a comment in the chart's [values.yaml](../deploy/charts/multi-cluster-hub/values.yaml).
+Each setting has a comment in the chart's values, which `helm show values oci://ghcr.io/kubescape/charts/multi-cluster-hub` prints.
 
 Each command below sets only its own values. On an existing install, add the values you
 set before, such as the ingress, or Helm returns them to their defaults.
@@ -15,7 +15,7 @@ With your own Postgres server, the database and the user must exist. Both are
 named `hub` by default:
 
 ```sh
-helm upgrade --install multi-cluster-hub deploy/charts/multi-cluster-hub \
+helm upgrade --install multi-cluster-hub oci://ghcr.io/kubescape/charts/multi-cluster-hub \
   --namespace kubescape-hub --create-namespace \
   --set postgres.host=postgres.example.com \
   --set postgres.password='<password>' \
@@ -28,7 +28,7 @@ the rest. `sslMode` takes a libpq mode, such as `require`. Empty means `prefer`.
 Or let the chart run a Postgres server, with a generated password:
 
 ```sh
-helm upgrade --install multi-cluster-hub deploy/charts/multi-cluster-hub \
+helm upgrade --install multi-cluster-hub oci://ghcr.io/kubescape/charts/multi-cluster-hub \
   --namespace kubescape-hub --create-namespace \
   --set postgres.bundled.enabled=true \
   --set replicaCount=2
@@ -40,7 +40,7 @@ The hub keeps every synced object in an S3-compatible bucket. To use your own st
 in place of the bundled SeaweedFS:
 
 ```sh
-helm upgrade --install multi-cluster-hub deploy/charts/multi-cluster-hub \
+helm upgrade --install multi-cluster-hub oci://ghcr.io/kubescape/charts/multi-cluster-hub \
   --namespace kubescape-hub --create-namespace \
   --set seaweedfs.enabled=false \
   --set objectStore.endpoint=https://s3.example.com \
@@ -78,3 +78,4 @@ UI then sets the token.
 - `config.metricsWithoutToken: true` opens `/metrics` without the token.
 - `config.catalogue.load` and `config.catalogue.url`: where the hub loads its compliance frameworks from, or `load: false` for an air-gapped hub. See [compliance.md](compliance.md).
 - `resources`, `nodeSelector`, `tolerations` and `affinity` apply to the hub's pods.
+- The chart runs every image by its digest. To run another image, set its `digest`, or set its `digest` empty and a `tag`: `--set image.digest= --set image.tag=<tag>`.

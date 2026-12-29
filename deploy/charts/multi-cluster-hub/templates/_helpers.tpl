@@ -55,13 +55,31 @@ app.kubernetes.io/instance: {{ .root.Release.Name }}
 app.kubernetes.io/component: {{ .component }}
 {{- end -}}
 
+{{/* Every image of the chart: repository@digest when a digest is set, else repository:tag. */}}
+{{- define "hub.imageRef" -}}
+{{- if .digest -}}
+{{- if not (regexMatch "^sha256:[0-9a-f]{64}$" .digest) -}}
+{{- fail (printf "%s: the digest %q is not sha256:<64 hex>" .repository .digest) -}}
+{{- end -}}
+{{- printf "%s@%s" .repository .digest -}}
+{{- else -}}
+{{- printf "%s:%s" .repository .tag -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "hub.image" -}}
-{{- $repository := .Values.image.repository | default "ghcr.io/kubescape/multi-cluster-hub" -}}
-{{- printf "%s:%s" $repository (.Values.image.tag | default .Chart.AppVersion) -}}
+{{- include "hub.imageRef" (dict
+  "repository" (.Values.image.repository | default "ghcr.io/kubescape/multi-cluster-hub")
+  "tag" (.Values.image.tag | default .Chart.AppVersion)
+  "digest" .Values.image.digest) -}}
 {{- end -}}
 
 {{- define "hub.seaweedfsImage" -}}
-{{- printf "%s:%s" .Values.seaweedfs.image.repository .Values.seaweedfs.image.tag -}}
+{{- include "hub.imageRef" .Values.seaweedfs.image -}}
+{{- end -}}
+
+{{- define "hub.curlImage" -}}
+{{- include "hub.imageRef" .Values.hubToken.image -}}
 {{- end -}}
 
 {{- define "hub.objectStoreEndpoint" -}}
@@ -78,7 +96,7 @@ app.kubernetes.io/component: {{ .component }}
 {{- end -}}
 
 {{- define "hub.postgresImage" -}}
-{{- printf "%s:%s" .Values.postgres.bundled.image.repository .Values.postgres.bundled.image.tag -}}
+{{- include "hub.imageRef" .Values.postgres.bundled.image -}}
 {{- end -}}
 
 {{/* The settings the chart refuses, with the reason. */}}

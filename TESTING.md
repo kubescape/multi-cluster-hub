@@ -28,10 +28,20 @@ except those it allows by name, which have no fix. Run the same scan locally:
 go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 -tags e2e ./...
 ```
 
+## The chart
+
+The chart's unit tests need the [helm-unittest](https://github.com/helm-unittest/helm-unittest) plugin. The release workflow runs them too:
+
+```
+helm unittest deploy/charts/multi-cluster-hub
+```
+
+To try a change of the chart, install it from the checkout in place of the published one:
+`helm install multi-cluster-hub deploy/charts/multi-cluster-hub`, with the options of [docs/install.md](docs/install.md).
+
 ## End-to-end tests
 
-`go test -tags e2e -count=1 ./e2e` also needs `kubectl` and the cluster of the
-current kube context:
+`go test -tags e2e -count=1 ./e2e` also needs `kubectl` and the cluster of the current kube context:
 
 - The tests of `client_test.go` run the synchronizer's client code and a hub
   in the test process. They only create namespaces with a few objects.

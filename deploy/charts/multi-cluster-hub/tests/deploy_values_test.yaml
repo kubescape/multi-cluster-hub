@@ -2,6 +2,9 @@ suite: the values files of staging and PROD
 release:
   name: hub
   namespace: hub
+# The release workflow sets appVersion from the tag; this keeps the tests apart from it.
+chart:
+  appVersion: 1.2.3
 templates:
   - deployment.yaml
 tests:
@@ -11,7 +14,7 @@ tests:
     asserts:
       - equal:
           path: spec.template.spec.containers[0].image
-          value: ghcr.io/kubescape/multi-cluster-hub:0.1.0
+          value: ghcr.io/kubescape/multi-cluster-hub:1.2.3
 
   - it: renders with the PROD values, the workflow's keys still empty
     values:
@@ -19,7 +22,7 @@ tests:
     asserts:
       - equal:
           path: spec.template.spec.containers[0].image
-          value: ghcr.io/kubescape/multi-cluster-hub:0.1.0
+          value: ghcr.io/kubescape/multi-cluster-hub:1.2.3
 
   - it: takes the image the workflows write into those keys
     values:

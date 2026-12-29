@@ -24,7 +24,7 @@ Helm command again with the new `server`.
 ## With an ingress
 
 ```sh
-helm upgrade multi-cluster-hub deploy/charts/multi-cluster-hub \
+helm upgrade multi-cluster-hub oci://ghcr.io/kubescape/charts/multi-cluster-hub \
   --namespace kubescape-hub --reuse-values \
   --set ingress.enabled=true \
   --set ingress.host=hub.example.com
@@ -51,7 +51,7 @@ ingress:
 A `NodePort` or `LoadBalancer` service works too. Set the address yourself:
 
 ```sh
-helm upgrade multi-cluster-hub deploy/charts/multi-cluster-hub \
+helm upgrade multi-cluster-hub oci://ghcr.io/kubescape/charts/multi-cluster-hub \
   --namespace kubescape-hub --reuse-values \
   --set service.type=NodePort --set service.nodePort=30080 \
   --set config.externalAddress=http://192.0.2.10:30080
