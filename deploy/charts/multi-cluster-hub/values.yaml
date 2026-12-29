@@ -22,6 +22,13 @@ config:
   reconcileInterval: 1h
   # Opens /metrics without the hub token.
   metricsWithoutToken: false
+  # The regolibrary catalogue of compliance frameworks and controls. The one in the image is the fallback.
+  catalogue:
+    # Loads the catalogue at start and from the Frameworks page. false: no outbound call, the image's one only.
+    load: true
+    # The release's files. Empty: regolibrary's latest release on GitHub. A tagged release's URL pins it;
+    # a mirror's URL serves a hub that cannot reach GitHub.
+    url: ""
   logLevel: info
   loggerName: zap
 

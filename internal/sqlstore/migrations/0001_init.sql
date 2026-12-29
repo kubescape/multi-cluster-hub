@@ -33,6 +33,18 @@ CREATE TABLE frameworks (
     updated_at  BIGINT NOT NULL
 );
 
+-- The regolibrary catalogue loaded at run time: at most one row, so that every hub process scores with it.
+CREATE TABLE catalogue (
+    id         INTEGER PRIMARY KEY CHECK (id = 1),
+    -- Grows with every replacement: a process that sees another generation reads the row again.
+    generation BIGINT NOT NULL,
+    version    TEXT NOT NULL,
+    url        TEXT NOT NULL,
+    loaded_at  BIGINT NOT NULL,
+    -- The catalogue in the format of the bundled one.
+    data       TEXT NOT NULL
+);
+
 CREATE TABLE objects (
     cluster_id       TEXT NOT NULL,
     api_group        TEXT NOT NULL,

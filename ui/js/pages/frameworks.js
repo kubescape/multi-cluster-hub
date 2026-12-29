@@ -1,5 +1,6 @@
-/* Kubescape Multi-Cluster Hub UI — Frameworks page: the bundled and custom frameworks, and the dialogs that
- * make, import, edit and delete custom ones. The hub checks every framework; this page shows its answer. */
+/* Kubescape Multi-Cluster Hub UI — Frameworks page: the regolibrary catalogue and its frameworks, the custom
+ * frameworks, and the dialogs that make, import, edit and delete custom ones. The hub checks every framework;
+ * this page shows its answer. */
 
 var frameworkList = [];   // the frameworks of the last load
 var controlCatalogue = []; // the controls of /api/v1/controls
@@ -19,12 +20,37 @@ function loadFrameworks() {
     setAsOf("frameworks-asof", answers[0].items);
     frameworkList = answers[1].items;
     controlCatalogue = answers[2].items;
-    $("#frameworks-version").textContent = " (" + answers[2].version + ")";
+    showCatalogue(answers[2].catalogue);
     showFrameworkTable();
   }).catch(function (err) {
     if (load !== frameworkLoads) return;
     $("#frameworks-table-wrap").innerHTML =
       '<p class="form-error">Cannot load the frameworks: ' + esc(err.message) + "</p>";
+  });
+}
+
+/* Which regolibrary catalogue the hub scores with, and the reload button when the hub may load one. */
+function showCatalogue(c) {
+  $("#catalogue-line").textContent = "Catalogue: " + c.version + ", " + (c.bundled
+    ? "bundled with this hub's image." + (c.loading ? "" : " Loading catalogues at run time is off in the hub's config.")
+    : "loaded from " + c.url + " on " + fmtTime(c.loadedAt) + ".");
+  $("#catalogue-reload").classList.toggle("hidden", !c.loading);
+}
+
+function reloadCatalogue() {
+  var btn = $("#catalogue-reload");
+  btn.disabled = true;
+  showNote("");
+  showError("#catalogue-error", "");
+  api("POST", "api/v1/controls/reload", {}).then(function (answer) {
+    showNote(answer.replaced
+      ? "Loaded " + answer.catalogue.version + "."
+      : "The hub already had this release: " + answer.catalogue.version + ".");
+    loadFrameworks();
+  }, function (err) {
+    showError("#catalogue-error", err.message);
+  }).then(function () {
+    btn.disabled = false;
   });
 }
 
@@ -34,7 +60,7 @@ function showFrameworkTable() {
     "</tr></thead><tbody>" +
     frameworkList.map(function (f, i) {
       return "<tr><td><strong>" + esc(f.name) + "</strong></td>" +
-        "<td>" + (f.custom ? customBadge() : '<span class="hint">bundled</span>') + "</td>" +
+        "<td>" + (f.custom ? customBadge() : '<span class="hint">regolibrary</span>') + "</td>" +
         '<td><div class="fw-desc" title="' + esc(f.description) + '">' + esc(f.description) + "</div></td>" +
         "<td>" + f.controls.length + "</td>" +
         "<td>" + unknownList(f.unknownControls) + "</td>" +
@@ -208,6 +234,7 @@ function wireFrameworks() {
   $("#framework-form").addEventListener("submit", saveFramework);
   $("#import-form").addEventListener("submit", importFramework);
   $("#delete-framework-confirm").addEventListener("click", deleteFramework);
+  $("#catalogue-reload").addEventListener("click", reloadCatalogue);
 }
 
 startPage({ render: loadFrameworks, refresh: loadFrameworks, wire: wireFrameworks });

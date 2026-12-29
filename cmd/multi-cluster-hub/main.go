@@ -123,11 +123,16 @@ func main() {
 	if err != nil {
 		logger.L().Fatal("set up the ingester", helpers.Error(err))
 	}
-	frameworkService, err := frameworks.New(sqlstore.NewFrameworkStore(db), frameworks.Regolibrary)
+	frameworkService, err := frameworks.NewLoading(sqlstore.NewFrameworkStore(db), frameworks.Regolibrary, catalogueOptions(cfg.Catalogue, db))
 	if err != nil {
 		logger.L().Fatal("load the bundled frameworks", helpers.Error(err))
 	}
-	logger.L().Info("bundled frameworks loaded", helpers.String("version", frameworkService.Version()))
+	logger.L().Info("bundled frameworks loaded", helpers.String("version", frameworkService.Bundled().Version))
+	if frameworkService.Loading() {
+		go loadCatalogue(ctx, frameworkService)
+	} else {
+		logger.L().Info("loading the regolibrary catalogue at run time is off")
+	}
 	compliance := views.NewCompliance(index, registry, frameworkService)
 	vulnerabilities := views.NewVulnerabilities(index, registry)
 	workloads := views.NewWorkloads(vulnerabilities, compliance)

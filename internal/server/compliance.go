@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -43,11 +44,21 @@ func listCompliance(compliance *views.Compliance) http.HandlerFunc {
 	}
 }
 
-func frameworkBody(service *frameworks.Service, framework hub.Framework) map[string]any {
+func frameworkBody(catalogue *frameworks.Catalogue, framework hub.Framework) map[string]any {
 	return map[string]any{
 		"name": framework.Name, "description": framework.Description, "custom": framework.Custom,
-		"controls": framework.ControlIDs, "unknownControls": service.UnknownControls(framework),
+		"controls": framework.ControlIDs, "unknownControls": catalogue.UnknownControls(framework),
 	}
+}
+
+// writeFramework answers a framework with its controls that the catalogue in use does not have.
+func writeFramework(w http.ResponseWriter, r *http.Request, service *frameworks.Service, status int, framework hub.Framework) {
+	catalogue, err := service.Catalogue(r.Context())
+	if err != nil {
+		writeFrameworkError(w, err, "read the regolibrary catalogue")
+		return
+	}
+	writeJSON(w, status, frameworkBody(catalogue, framework))
 }
 
 // writeFrameworkError answers an error of the framework service.
@@ -75,9 +86,14 @@ func listFrameworks(service *frameworks.Service) http.HandlerFunc {
 			writeFrameworkError(w, err, "read the frameworks")
 			return
 		}
+		catalogue, err := service.Catalogue(r.Context())
+		if err != nil {
+			writeFrameworkError(w, err, "read the regolibrary catalogue")
+			return
+		}
 		items := make([]map[string]any, 0, len(list))
 		for _, framework := range list {
-			items = append(items, frameworkBody(service, framework))
+			items = append(items, frameworkBody(catalogue, framework))
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"items": items})
 	}
@@ -112,7 +128,7 @@ func createFramework(service *frameworks.Service) http.HandlerFunc {
 			writeFrameworkError(w, err, "create the framework")
 			return
 		}
-		writeJSON(w, http.StatusCreated, frameworkBody(service, framework))
+		writeFramework(w, r, service, http.StatusCreated, framework)
 	}
 }
 
@@ -128,7 +144,7 @@ func importFramework(service *frameworks.Service) http.HandlerFunc {
 			writeFrameworkError(w, err, "import the framework")
 			return
 		}
-		writeJSON(w, http.StatusCreated, frameworkBody(service, framework))
+		writeFramework(w, r, service, http.StatusCreated, framework)
 	}
 }
 
@@ -139,7 +155,7 @@ func getFramework(service *frameworks.Service) http.HandlerFunc {
 			writeFrameworkError(w, err, "read the framework")
 			return
 		}
-		writeJSON(w, http.StatusOK, frameworkBody(service, framework))
+		writeFramework(w, r, service, http.StatusOK, framework)
 	}
 }
 
@@ -158,7 +174,7 @@ func replaceFramework(service *frameworks.Service) http.HandlerFunc {
 			writeFrameworkError(w, err, "change the framework")
 			return
 		}
-		writeJSON(w, http.StatusOK, frameworkBody(service, framework))
+		writeFramework(w, r, service, http.StatusOK, framework)
 	}
 }
 
@@ -172,8 +188,58 @@ func deleteFramework(service *frameworks.Service) http.HandlerFunc {
 	}
 }
 
+// catalogueBody says which regolibrary catalogue is in use and where it came from.
+func catalogueBody(service *frameworks.Service, catalogue *frameworks.Catalogue) map[string]any {
+	body := map[string]any{"version": catalogue.Version, "bundled": catalogue.Bundled, "loading": service.Loading()}
+	if !catalogue.Bundled {
+		body["url"], body["loadedAt"], body["generation"] = catalogue.URL, catalogue.LoadedAt, catalogue.Generation
+	}
+	return body
+}
+
 func listControls(service *frameworks.Service) http.HandlerFunc {
-	return func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{"version": service.Version(), "items": service.Controls()})
+	return func(w http.ResponseWriter, r *http.Request) {
+		catalogue, err := service.Catalogue(r.Context())
+		if err != nil {
+			writeFrameworkError(w, err, "read the regolibrary catalogue")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"version": catalogue.Version, "catalogue": catalogueBody(service, catalogue), "items": catalogue.Controls(),
+		})
+	}
+}
+
+func reloadCatalogue(service *frameworks.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Version string `json:"version"`
+		}
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxFrameworkBody))
+		if err == nil && len(bytes.TrimSpace(body)) > 0 {
+			decoder := json.NewDecoder(bytes.NewReader(body))
+			decoder.DisallowUnknownFields()
+			err = decoder.Decode(&request)
+		}
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "the body is not a valid reload request: "+err.Error())
+			return
+		}
+		catalogue, replaced, err := service.Reload(r.Context(), request.Version)
+		var invalid *frameworks.InvalidError
+		var failed *frameworks.LoadError
+		switch {
+		case errors.As(err, &invalid):
+			writeError(w, http.StatusBadRequest, invalid.Reason)
+		case errors.Is(err, frameworks.ErrLoadingOff):
+			writeError(w, http.StatusConflict, err.Error())
+		case errors.As(err, &failed):
+			logger.L().Warning("cannot load the regolibrary catalogue", helpers.Error(err))
+			writeError(w, http.StatusBadGateway, err.Error())
+		case err != nil:
+			writeFrameworkError(w, err, "store the regolibrary catalogue")
+		default:
+			writeJSON(w, http.StatusOK, map[string]any{"catalogue": catalogueBody(service, catalogue), "replaced": replaced})
+		}
 	}
 }

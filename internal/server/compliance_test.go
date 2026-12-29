@@ -232,6 +232,7 @@ func TestFrameworkEndpoints(t *testing.T) {
 		{http.MethodPut, "/api/v1/frameworks/NSA", `{"controls":["C-0001"]}`, http.StatusConflict},
 		{http.MethodDelete, "/api/v1/frameworks/missing", "", http.StatusNotFound},
 		{http.MethodDelete, "/api/v1/frameworks/mitre", "", http.StatusConflict},
+		{http.MethodPost, "/api/v1/controls/reload", "", http.StatusConflict},
 	} {
 		rec := call(handler, refused.method, refused.path, refused.body)
 		var body struct {

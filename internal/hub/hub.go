@@ -13,7 +13,7 @@ var (
 	ErrAlreadyExists    = errors.New("already exists")
 	ErrChecksumMismatch = errors.New("checksum mismatch")
 	ErrUnauthorized     = errors.New("unauthorized")
-	ErrRefused = errors.New("refused")
+	ErrRefused          = errors.New("refused")
 )
 
 // ClusterID identifies a member cluster. Clusters send it as their account.
@@ -223,4 +223,27 @@ type FrameworkStore interface {
 	Replace(ctx context.Context, framework Framework) error
 	// Delete removes the framework, or returns ErrNotFound.
 	Delete(ctx context.Context, name string) error
+}
+
+// Catalogue is a regolibrary catalogue that a hub process loaded at run time.
+type Catalogue struct {
+	Version string
+	// URL is where the release's files were loaded from.
+	URL      string
+	LoadedAt time.Time
+	// Generation grows with every replacement of the stored catalogue. The store sets it.
+	Generation int64
+	// Data is the catalogue in the format of the one bundled with the hub.
+	Data []byte
+}
+
+// CatalogueStore holds the one catalogue that every hub process scores with.
+type CatalogueStore interface {
+	// Generation returns the generation of the stored catalogue, or 0 when there is none.
+	Generation(ctx context.Context) (int64, error)
+	// Get returns the stored catalogue, or ErrNotFound.
+	Get(ctx context.Context) (Catalogue, error)
+	// Put replaces the stored catalogue in one step, unless it already has the same URL and data, and reports
+	// whether it replaced it. Two processes that put the same catalogue at once replace it once.
+	Put(ctx context.Context, catalogue Catalogue) (replaced bool, err error)
 }

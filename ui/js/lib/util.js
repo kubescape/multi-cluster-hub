@@ -133,7 +133,7 @@ function fmtScore(score) {
 }
 
 function customBadge() {
-  return '<span class="badge badge-custom" title="Made in this hub, not bundled">custom</span>';
+  return '<span class="badge badge-custom" title="Made in this hub, not from the regolibrary catalogue">custom</span>';
 }
 
 function scoreCellClass(score) {

@@ -14,6 +14,8 @@ curl -s -H "Authorization: Bearer $TOKEN" $HUB/metrics | grep '^kubescape_hub'
 | `kubescape_hub_vulnerabilities` | `cluster`, `severity` | All vulnerabilities |
 | `kubescape_hub_relevant_vulnerabilities` | `cluster`, `severity` | Vulnerabilities in code that was loaded at runtime |
 | `kubescape_hub_compliance_score` | `cluster`, `framework` | Score from 0 to 100 |
+| `kubescape_hub_regolibrary_catalogue_info` | `version`, `source`, `url` | 1 for the [catalogue](compliance.md) in use |
+| `kubescape_hub_regolibrary_catalogue_loaded_timestamp_seconds` | | When it was loaded; absent for the bundled one |
 
 All are gauges. Times are Unix seconds. A series is absent while the hub does not know
 its value, for example vulnerabilities before the first scan.

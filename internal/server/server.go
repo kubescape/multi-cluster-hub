@@ -107,11 +107,12 @@ func routes(opts Options) []route {
 		{"PUT /api/v1/frameworks/{framework}", replaceFramework(opts.Frameworks)},
 		{"DELETE /api/v1/frameworks/{framework}", deleteFramework(opts.Frameworks)},
 		{"GET /api/v1/controls", listControls(opts.Frameworks)},
+		{"POST /api/v1/controls/reload", reloadCatalogue(opts.Frameworks)},
 		{"GET /api/v1/workloads/{name}", getWorkload(opts.Workloads)},
 		{"GET /api/v1/filters", listFilterOptions(opts.Workloads)},
 		{"GET /api/v1/openapi.yaml", document("application/yaml", api.OpenAPI)},
 		{"GET /api/v1/openapi.json", document("application/json", api.OpenAPIJSON)},
-		{metricsRoute, metrics(opts.Registry, opts.Objects, opts.Vulnerabilities, opts.Compliance)},
+		{metricsRoute, metrics(opts.Registry, opts.Objects, opts.Vulnerabilities, opts.Compliance, opts.Frameworks)},
 		{"GET /", uiHeaders(http.FileServerFS(ui.Files))},
 	}
 }

@@ -56,7 +56,7 @@ func TestIndex(t *testing.T) {
 }
 
 func TestRowTablesAreThePerKindTables(t *testing.T) {
-	others := []string{"clusters", "credentials", "frameworks", "objects", "schema_migrations", "settings"}
+	others := []string{"catalogue", "clusters", "credentials", "frameworks", "objects", "schema_migrations", "settings"}
 	got := slices.DeleteFunc(sqliteTables(t, sqlstoretest.Migrated(t, sqlstoretest.SQLite)), func(table string) bool {
 		return slices.Contains(others, table)
 	})

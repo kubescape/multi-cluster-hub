@@ -73,9 +73,15 @@
       </div>
     </header>
     <p class="hint">The frameworks the <a href="compliance.html">Compliance</a> page scores.
-      Bundled ones come with this hub's image<span id="frameworks-version"></span> and cannot change.
+      Those of the regolibrary catalogue cannot change.
       A custom framework is a list of controls, scored from the scans the hub already has.
-      It hides a bundled framework of the same name.</p>
+      It hides a catalogue framework of the same name.</p>
+    <div class="catalogue-line">
+      <p class="hint" id="catalogue-line"></p>
+      <button class="btn hidden" id="catalogue-reload"
+        title="Load the regolibrary release at the hub's catalogue URL, for every hub process">Reload catalogue</button>
+    </div>
+    <p class="form-error hidden" id="catalogue-error"></p>
     <p class="saved-note hidden" id="frameworks-note"></p>
     <div id="frameworks-table-wrap"></div>
   </section>

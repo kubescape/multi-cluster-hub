@@ -61,10 +61,11 @@ func TestBundledCatalogue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(service.Version(), "regolibrary/v") {
-		t.Errorf("Version() = %q", service.Version())
+	catalogue, err := service.Catalogue(t.Context())
+	if err != nil || catalogue != service.Bundled() || !catalogue.Bundled || !strings.HasPrefix(catalogue.Version, "regolibrary/v") {
+		t.Fatalf("Catalogue() = %+v, %v; want the bundled one", catalogue, err)
 	}
-	controls := service.Controls()
+	controls := catalogue.Controls()
 	if len(controls) == 0 || !slices.IsSortedFunc(controls, func(a, b frameworks.Control) int { return strings.Compare(a.ID, b.ID) }) {
 		t.Fatalf("Controls() has %d controls, want them all ordered by ID", len(controls))
 	}
@@ -78,9 +79,9 @@ func TestBundledCatalogue(t *testing.T) {
 		t.Fatalf("Frameworks() = %d frameworks, %v", len(bundled), err)
 	}
 	for _, framework := range bundled {
-		if framework.Custom || len(framework.ControlIDs) == 0 || len(service.UnknownControls(framework)) > 0 {
+		if framework.Custom || len(framework.ControlIDs) == 0 || len(catalogue.UnknownControls(framework)) > 0 {
 			t.Errorf("bundled %s: custom %v, %d controls, unknown %v", framework.Name,
-				framework.Custom, len(framework.ControlIDs), service.UnknownControls(framework))
+				framework.Custom, len(framework.ControlIDs), catalogue.UnknownControls(framework))
 		}
 	}
 }
@@ -110,7 +111,7 @@ func TestCustomFrameworks(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(created, want) {
 		t.Fatalf("Create() = %+v, %v; want %+v", created, err, want)
 	}
-	if unknown := service.UnknownControls(created); !reflect.DeepEqual(unknown, []string{"X-1"}) {
+	if unknown := service.Bundled().UnknownControls(created); !reflect.DeepEqual(unknown, []string{"X-1"}) {
 		t.Errorf("UnknownControls() = %v, want [X-1]", unknown)
 	}
 	if got, err := service.Get(ctx, "our baseline"); err != nil || !reflect.DeepEqual(got, want) {
@@ -234,9 +235,9 @@ func TestCustomFrameworkHidesBundledOne(t *testing.T) {
 	}
 }
 
-func TestBundledControlIDs(t *testing.T) {
+func TestCatalogueControlIDs(t *testing.T) {
 	want := []string{"C-0001", "C-0002", "C-0004", "C-0012", "C-0013", "C-0014", "C-0038"}
-	if got := newService(t, newStore(t)).BundledControlIDs(); !reflect.DeepEqual(got, want) {
-		t.Errorf("BundledControlIDs() = %v, want %v", got, want)
+	if got, err := newService(t, newStore(t)).CatalogueControlIDs(t.Context()); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("CatalogueControlIDs() = %v, %v; want %v", got, err, want)
 	}
 }

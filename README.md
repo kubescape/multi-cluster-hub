@@ -59,6 +59,7 @@ To connect other clusters, give the hub an address they reach
 3. [Connect a cluster](docs/connect.md), and
    [what changes in the member cluster](docs/member-cluster.md).
 4. [Use the API](docs/api.md), and [metrics and the Grafana dashboard](docs/metrics.md).
+   [Compliance frameworks](docs/compliance.md) and the regolibrary catalogue they come from.
 5. [How the hub keeps its copy](docs/sync.md), and what it does when something fails.
 6. [Known limitations](docs/limits.md).
 7. [Develop the hub](docs/development.md): run it from source, tests, the pipeline.

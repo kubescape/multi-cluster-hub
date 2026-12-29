@@ -15,10 +15,10 @@ const (
 
 // FrameworkSource lists the frameworks that Compliance scores.
 type FrameworkSource interface {
-	// Frameworks returns the bundled and the custom frameworks ordered by name.
+	// Frameworks returns the frameworks of the regolibrary catalogue and the custom ones ordered by name.
 	Frameworks(ctx context.Context) ([]hub.Framework, error)
-	// BundledControlIDs returns the controls of the bundled frameworks.
-	BundledControlIDs() []string
+	// CatalogueControlIDs returns the controls of the frameworks of the regolibrary catalogue in use.
+	CatalogueControlIDs(ctx context.Context) ([]string, error)
 }
 
 type workloadKey struct {
@@ -39,8 +39,6 @@ type Compliance struct {
 	index      hub.Index
 	registry   hub.Registry
 	frameworks FrameworkSource
-	// knownControls are the controls that workload scores count: those of the bundled frameworks.
-	knownControls map[string]struct{}
 }
 
 type FrameworkScore struct {
@@ -63,11 +61,7 @@ type WorkloadCompliance struct {
 }
 
 func NewCompliance(index hub.Index, registry hub.Registry, frameworks FrameworkSource) *Compliance {
-	compliance := &Compliance{index: index, registry: registry, frameworks: frameworks, knownControls: map[string]struct{}{}}
-	for _, id := range frameworks.BundledControlIDs() {
-		compliance.knownControls[id] = struct{}{}
-	}
-	return compliance
+	return &Compliance{index: index, registry: registry, frameworks: frameworks}
 }
 
 // Summaries scores the frameworks named in frameworks, matched in any case, or all of them when it is empty.
@@ -169,9 +163,10 @@ func (c *Compliance) Workloads(ctx context.Context, filter Filter) ([]WorkloadCo
 		}
 	}
 
-	known := make([]string, 0, len(c.knownControls))
-	for id := range c.knownControls {
-		known = append(known, id)
+	// Workload scores count the controls of the catalogue's frameworks.
+	known, err := c.frameworks.CatalogueControlIDs(ctx)
+	if err != nil {
+		return nil, err
 	}
 	rows, err := c.index.Query(ctx, hub.RowQuery{
 		Table: configScanControlsTable, Clusters: s.ids,

@@ -252,10 +252,10 @@ paths:
     get:
       tags: [compliance]
       operationId: listFrameworks
-      summary: The bundled Kubescape frameworks and the custom ones made in the hub.
+      summary: The Kubescape frameworks of the regolibrary catalogue and the custom ones made in the hub.
       description: >-
-        The hub bundles the compliance frameworks of the regolibrary release it was built with; see `listControls`.
-        A custom framework hides a bundled one of the same name, which a later release may bring.
+        The hub scores the compliance frameworks of the regolibrary catalogue in use; see `listControls`.
+        A custom framework hides one of the catalogue of the same name, which a later release may bring.
       responses:
         "200":
           description: Frameworks ordered by name.
@@ -375,7 +375,7 @@ paths:
     get:
       tags: [compliance]
       operationId: getFramework
-      summary: One framework, bundled or custom.
+      summary: One framework, of the regolibrary catalogue or custom.
       parameters:
         - $ref: "#/components/parameters/FrameworkPath"
       responses:
@@ -450,7 +450,7 @@ paths:
     get:
       tags: [compliance]
       operationId: listControls
-      summary: The Kubescape controls the hub knows, from its bundled regolibrary release.
+      summary: The Kubescape controls the hub knows, from the regolibrary catalogue in use.
       responses:
         "200":
           description: Controls ordered by ID.
@@ -458,12 +458,14 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [version, items]
+                required: [version, catalogue, items]
                 properties:
                   version:
                     type: string
-                    description: The bundled regolibrary release.
+                    description: The regolibrary release of the catalogue in use, as in `catalogue`.
                     example: regolibrary/v2.0.39
+                  catalogue:
+                    $ref: "#/components/schemas/Catalogue"
                   items:
                     type: array
                     items:
@@ -472,6 +474,64 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/TokenMustChange"
+
+  /api/v1/controls/reload:
+    post:
+      tags: [compliance]
+      operationId: reloadCatalogue
+      summary: Load a regolibrary release and score with it on every hub process.
+      description: >-
+        Loads the frameworks and the controls of the release at the catalogue URL of the hub's config,
+        which is regolibrary's latest release on GitHub unless the config names another, and stores them
+        for every hub process. A release that publishes `checksums.txt` must match it.
+        Custom frameworks stay; their `unknownControls` follow the new catalogue.
+        When the load fails, the catalogue in use stays.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                version:
+                  type: string
+                  description: >-
+                    A release tag to load in place of the latest release. Only with the default URL, or another
+                    URL that ends in `/releases/latest/download`.
+                  pattern: "^v[0-9]+\\.[0-9]+\\.[0-9]+$"
+                  example: v2.0.39
+      responses:
+        "200":
+          description: The catalogue in use after the load.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [catalogue, replaced]
+                properties:
+                  catalogue:
+                    $ref: "#/components/schemas/Catalogue"
+                  replaced:
+                    type: boolean
+                    description: False when the hub had stored this release from this URL already.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/TokenMustChange"
+        "409":
+          description: The hub's config turns loading at run time off.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: The release could not be loaded, for the reason in `error`. The catalogue in use stays.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
   /api/v1/workloads/{name}:
     get:
@@ -767,7 +827,9 @@ paths:
         |---|---|---|
         | `kubescape_hub_vulnerabilities` | `cluster`, `severity` | All vulnerabilities |
         | `kubescape_hub_relevant_vulnerabilities` | `cluster`, `severity` | Vulnerabilities in code that was loaded at runtime |
-        | `kubescape_hub_compliance_score` | `cluster`, `framework` | Score from 0 to 100, for bundled and custom frameworks |
+        | `kubescape_hub_compliance_score` | `cluster`, `framework` | Score from 0 to 100, for the catalogue's and custom frameworks |
+        | `kubescape_hub_regolibrary_catalogue_info` | `version`, `source`, `url` | 1 for the catalogue in use; `source` is `bundled` or `loaded` |
+        | `kubescape_hub_regolibrary_catalogue_loaded_timestamp_seconds` | | Unix time the catalogue in use was loaded; absent for the bundled one |
         | `kubescape_hub_cluster_connected` | `cluster` | 1 when connected, else 0 |
         | `kubescape_hub_cluster_last_seen_timestamp_seconds` | `cluster` | Unix time the cluster was last heard from |
         | `kubescape_hub_cluster_data_timestamp_seconds` | `cluster` | Unix time of the newest synced object |
@@ -871,7 +933,7 @@ components:
       name: framework
       in: path
       required: true
-      description: Framework name, matched in any case, as Kubescape matches bundled names.
+      description: Framework name, matched in any case, as Kubescape matches the names of its frameworks.
       schema:
         $ref: "#/components/schemas/FrameworkName"
 
@@ -901,13 +963,13 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
     FrameworkNameTaken:
-      description: A framework of this name exists, bundled or custom, in any case.
+      description: A framework of this name exists, in the regolibrary catalogue or custom, in any case.
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/Error"
     FrameworkBundled:
-      description: The framework is bundled with the hub and cannot change.
+      description: The framework comes from the regolibrary catalogue and cannot change.
       content:
         application/json:
           schema:
@@ -1164,7 +1226,7 @@ components:
                 $ref: "#/components/schemas/FrameworkName"
               custom:
                 type: boolean
-                description: Made in the hub, not bundled.
+                description: Made in the hub, not from the regolibrary catalogue.
               score:
                 $ref: "#/components/schemas/Score"
 
@@ -1201,7 +1263,7 @@ components:
           type: string
         custom:
           type: boolean
-          description: Made in the hub. Bundled frameworks cannot change.
+          description: Made in the hub. The frameworks of the regolibrary catalogue cannot change.
         controls:
           type: array
           description: Control IDs in ID order.
@@ -1210,10 +1272,40 @@ components:
         unknownControls:
           type: array
           description: >-
-            Controls of this framework that are not in the bundled regolibrary release,
+            Controls of this framework that are not in the regolibrary catalogue in use,
             such as custom controls of an imported framework.
           items:
             $ref: "#/components/schemas/ControlID"
+
+    Catalogue:
+      type: object
+      description: The regolibrary catalogue in use, the source of the frameworks that are not custom.
+      required: [version, bundled, loading]
+      properties:
+        version:
+          type: string
+          description: >-
+            The numbered regolibrary release. For GitHub's latest release, the rolling tag `v2`, it is
+            the numbered tag on the same commit, or `v2` when the hub cannot read the repository's tags.
+            For a mirror, the directory of its files, or `unknown` when that names no tag.
+          example: regolibrary/v2.0.39
+        bundled:
+          type: boolean
+          description: The copy in the hub's image, rather than one loaded at run time.
+        url:
+          type: string
+          description: Where a loaded catalogue came from. Absent for the bundled one.
+          example: https://github.com/kubescape/regolibrary/releases/latest/download
+        loadedAt:
+          type: string
+          format: date-time
+          description: When a loaded catalogue was first stored. Absent for the bundled one.
+        generation:
+          type: integer
+          description: Grows with every catalogue that a reload stores. Absent for the bundled one.
+        loading:
+          type: boolean
+          description: The hub's config lets it load catalogues at run time.
 
     Control:
       type: object

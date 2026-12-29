@@ -12,6 +12,9 @@
 }
 .fw-actions { white-space: nowrap; text-align: right; }
 #frameworks-note { margin: 0 0 12px; }
+.catalogue-line { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; }
+.catalogue-line .hint { margin: 0; }
+#catalogue-error { margin: 0 0 12px; }
 
 .modal-label textarea { resize: vertical; }
 

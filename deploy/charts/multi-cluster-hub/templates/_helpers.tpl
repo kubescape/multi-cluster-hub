@@ -116,6 +116,10 @@ app.kubernetes.io/component: {{ .component }}
   "logLevel" .Values.config.logLevel
   "loggerName" .Values.config.loggerName
 }}
+{{- $catalogue := .Values.config.catalogue }}
+{{- if or (not $catalogue.load) $catalogue.url }}
+{{- $_ := set $config "catalogue" (dict "load" (eq (toString $catalogue.load) "true") "url" $catalogue.url) }}
+{{- end }}
 {{- $pg := .Values.postgres }}
 {{- if $pg.bundled.enabled }}
 {{- $_ := set $config "postgres" (dict "host" (include "hub.postgresName" .) "port" 5432 "database" $pg.database "user" $pg.user "sslMode" "disable") }}

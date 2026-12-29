@@ -62,7 +62,16 @@ type Config struct {
 	// it receives and sends to this file. Empty means off.
 	SyncDebugLogPath string `json:"syncDebugLogPath"`
 	// MetricsWithoutToken opens /metrics to callers without the hub token.
-	MetricsWithoutToken bool `json:"metricsWithoutToken"`
+	MetricsWithoutToken bool      `json:"metricsWithoutToken"`
+	Catalogue           Catalogue `json:"catalogue"`
+}
+
+// Catalogue says where the hub loads the regolibrary catalogue from at run time.
+type Catalogue struct {
+	// Load turns loading on. Off, the hub makes no outbound call and keeps the catalogue bundled with it.
+	Load bool `json:"load"`
+	// URL holds the release's files. Empty means regolibrary's latest release on GitHub.
+	URL string `json:"url"`
 }
 
 // ObjectStore is the S3 bucket that holds the objects of the member clusters.
@@ -126,6 +135,7 @@ func Load(path string) (Config, error) {
 		ReconcileInterval: defaultReconcile,
 		LogLevel:          defaultLogLevel,
 		LoggerName:        defaultLoggerName,
+		Catalogue:         Catalogue{Load: true},
 	}
 	if err := decode(path, &cfg); err != nil {
 		return Config{}, err
@@ -154,6 +164,12 @@ func Load(path string) (Config, error) {
 	}
 	if cfg.ObjectStore.Bucket == "" {
 		return Config{}, errors.New("objectStore.bucket is empty")
+	}
+	if cfg.Catalogue.URL != "" {
+		if u, err := url.Parse(cfg.Catalogue.URL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
+			u.RawQuery != "" || u.Fragment != "" {
+			return Config{}, fmt.Errorf("catalogue.url: %q is not an http or https URL without a query", cfg.Catalogue.URL)
+		}
 	}
 	if cfg.ReconcileInterval < 0 {
 		return Config{}, errors.New("reconcileInterval is negative")

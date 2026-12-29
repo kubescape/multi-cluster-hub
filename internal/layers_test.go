@@ -28,6 +28,8 @@ var layers = map[string]struct {
 	"extract":    {mayImport: []string{"hub"}, forbidden: []string{"net/http", "database/sql", "github.com/aws/", "github.com/kubescape/synchronizer"}},
 	"views":      {mayImport: []string{"hub"}, forbidden: []string{"net/http", "database/sql", "github.com/aws/", "github.com/kubescape/synchronizer"}},
 	"frameworks": {mayImport: []string{"hub"}, forbidden: []string{"net/http", "database/sql", "github.com/aws/", "github.com/kubescape/synchronizer"}},
+	// Fetches regolibrary releases over HTTP.
+	"regolibrary": {mayImport: []string{"hub"}, forbidden: []string{"database/sql", "github.com/aws/", "github.com/kubescape/synchronizer"}},
 	// Stores.
 	"sqlstore": {mayImport: []string{"hub"}, forbidden: []string{"net/http", "github.com/aws/", "github.com/kubescape/synchronizer"}},
 	"s3store":  {mayImport: []string{"hub"}, forbidden: []string{"net/http", "database/sql", "github.com/kubescape/synchronizer"}},

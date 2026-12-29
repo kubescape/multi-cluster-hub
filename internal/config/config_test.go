@@ -13,9 +13,14 @@ func TestLoad(t *testing.T) {
 	defaults := Config{
 		ListenAddress: ":8080", DatabasePath: "/data/hub.db", LogLevel: "info", LoggerName: "zap",
 		ObjectStore: ObjectStore{Region: "us-east-1", Bucket: "hub"}, ReconcileInterval: Duration(time.Hour),
+		Catalogue: Catalogue{Load: true},
 	}
 	withoutTimer := defaults
 	withoutTimer.ReconcileInterval = 0
+	airGapped := defaults
+	airGapped.Catalogue = Catalogue{}
+	mirrored := defaults
+	mirrored.Catalogue.URL = "http://mirror.internal/regolibrary/v2.0.39"
 	const bucket = `"objectStore": {"bucket": "hub"}`
 	tests := []struct {
 		name    string
@@ -31,9 +36,13 @@ func TestLoad(t *testing.T) {
 			want: Config{
 				ListenAddress: "127.0.0.1:9000", ExternalAddress: "hub.example.com", DatabasePath: "hub.db", LogLevel: "debug", LoggerName: "pretty", SyncDebugLogPath: "sync.log",
 				ObjectStore: ObjectStore{Endpoint: "http://127.0.0.1:8333", Region: "eu-west-1", Bucket: "objects"}, ReconcileInterval: Duration(90 * time.Minute),
-				MetricsWithoutToken: true,
+				MetricsWithoutToken: true, Catalogue: Catalogue{Load: true},
 			},
 		},
+		{name: "catalogue loading off", content: `{"catalogue": {"load": false}, ` + bucket + `}`, want: airGapped},
+		{name: "catalogue from a mirror", content: `{"catalogue": {"url": "http://mirror.internal/regolibrary/v2.0.39"}, ` + bucket + `}`, want: mirrored},
+		{name: "catalogue URL without a scheme", content: `{"catalogue": {"url": "mirror.internal/files"}, ` + bucket + `}`, wantErr: true},
+		{name: "catalogue URL with a query", content: `{"catalogue": {"url": "https://mirror.internal/files?tag=v2"}, ` + bucket + `}`, wantErr: true},
 		{name: "no reconciliation timer", content: `{"reconcileInterval": "0", ` + bucket + `}`, want: withoutTimer},
 		{name: "negative interval", content: `{"reconcileInterval": "-1h", ` + bucket + `}`, wantErr: true},
 		{name: "interval without a unit", content: `{"reconcileInterval": "60", ` + bucket + `}`, wantErr: true},

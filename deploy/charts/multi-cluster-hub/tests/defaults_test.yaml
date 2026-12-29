@@ -65,6 +65,19 @@ tests:
       - notMatchRegex:
           path: data["config.json"]
           pattern: '(?i)secretKey|accessKey|initialHubToken|"token"'
+      - notMatchRegex:
+          path: data["config.json"]
+          pattern: '"catalogue"'
+
+  - it: turns loading the regolibrary catalogue off, or points it at a mirror
+    template: configmap.yaml
+    set:
+      config.catalogue.load: false
+      config.catalogue.url: https://mirror.example.com/regolibrary/v2.0.39
+    asserts:
+      - matchRegex:
+          path: data["config.json"]
+          pattern: '"catalogue": \{\s+"load": false,\s+"url": "https://mirror.example.com/regolibrary/v2.0.39"\s+\}'
 
   - it: runs the hub as non-root with a read-only root filesystem
     template: deployment.yaml

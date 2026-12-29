@@ -7,6 +7,7 @@ import (
 
 	"github.com/kubescape/go-logger"
 	"github.com/kubescape/go-logger/helpers"
+	"github.com/kubescape/multi-cluster-hub/internal/frameworks"
 	"github.com/kubescape/multi-cluster-hub/internal/hub"
 	"github.com/kubescape/multi-cluster-hub/internal/views"
 	"github.com/prometheus/client_golang/prometheus"
@@ -14,9 +15,9 @@ import (
 )
 
 // metrics answers a scrape with the hub's state at that moment.
-func metrics(registry hub.Registry, objects Objects, vulnerabilities *views.Vulnerabilities, compliance *views.Compliance) http.HandlerFunc {
+func metrics(registry hub.Registry, objects Objects, vulnerabilities *views.Vulnerabilities, compliance *views.Compliance, catalogues *frameworks.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		gauges, err := hubGauges(r.Context(), registry, objects, vulnerabilities, compliance)
+		gauges, err := hubGauges(r.Context(), registry, objects, vulnerabilities, compliance, catalogues)
 		if err != nil {
 			logger.L().Error("cannot read the metrics", helpers.Error(err))
 			writeError(w, http.StatusInternalServerError, "cannot read the metrics")
@@ -33,7 +34,7 @@ func unixSeconds(t time.Time) float64 {
 
 // hubGauges returns the gauges that api/openapi.yaml lists. A series is left
 // out while the hub does not know its value.
-func hubGauges(ctx context.Context, registry hub.Registry, objects Objects, vulnerabilities *views.Vulnerabilities, compliance *views.Compliance) (*prometheus.Registry, error) {
+func hubGauges(ctx context.Context, registry hub.Registry, objects Objects, vulnerabilities *views.Vulnerabilities, compliance *views.Compliance, catalogues *frameworks.Service) (*prometheus.Registry, error) {
 	gauges := prometheus.NewRegistry()
 	gauge := func(name, help string, labels ...string) *prometheus.GaugeVec {
 		vec := prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: name, Help: help}, labels)
@@ -46,6 +47,21 @@ func hubGauges(ctx context.Context, registry hub.Registry, objects Objects, vuln
 	all := gauge("kubescape_hub_vulnerabilities", "All vulnerabilities of the cluster's workload containers.", "cluster", "severity")
 	relevant := gauge("kubescape_hub_relevant_vulnerabilities", "Vulnerabilities of the cluster's workload containers in code that was loaded at runtime.", "cluster", "severity")
 	complianceScore := gauge("kubescape_hub_compliance_score", "Compliance score of a cluster for a framework.", "cluster", "framework")
+	catalogueInfo := gauge("kubescape_hub_regolibrary_catalogue_info", "1 for the regolibrary catalogue in use: bundled with the hub, or loaded from url.", "version", "source", "url")
+	catalogueLoaded := gauge("kubescape_hub_regolibrary_catalogue_loaded_timestamp_seconds", "Unix time the catalogue in use was loaded, unless it is the bundled one.")
+
+	if catalogues != nil {
+		catalogue, err := catalogues.Catalogue(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if catalogue.Bundled {
+			catalogueInfo.WithLabelValues(catalogue.Version, "bundled", "").Set(1)
+		} else {
+			catalogueInfo.WithLabelValues(catalogue.Version, "loaded", catalogue.URL).Set(1)
+			catalogueLoaded.WithLabelValues().Set(unixSeconds(catalogue.LoadedAt))
+		}
+	}
 
 	clusters, err := registry.List(ctx)
 	if err != nil {

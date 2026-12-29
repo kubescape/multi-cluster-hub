@@ -46,7 +46,7 @@ func sqliteTables(t *testing.T, db *sqlstore.DB) []string {
 
 func TestMigrateCreatesTheSchema(t *testing.T) {
 	want := []string{
-		"clusters", "config_scan_controls", "config_scan_summaries", "credentials",
+		"catalogue", "clusters", "config_scan_controls", "config_scan_summaries", "credentials",
 		"frameworks", "objects", "schema_migrations", "settings", "vuln_summaries",
 	}
 	if got := sqliteTables(t, sqlstoretest.Migrated(t, sqlstoretest.SQLite)); !slices.Equal(got, want) {

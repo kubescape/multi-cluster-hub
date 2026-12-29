@@ -7,83 +7,215 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
+	"time"
 	"unicode/utf8"
 
+	"github.com/kubescape/go-logger"
+	"github.com/kubescape/go-logger/helpers"
 	"github.com/kubescape/multi-cluster-hub/internal/hub"
 )
 
-// ErrBundled refuses a change to a bundled framework.
-var ErrBundled = errors.New("the framework is bundled with the hub and cannot change")
+// ErrBundled refuses a change to a framework of the regolibrary catalogue.
+var ErrBundled = errors.New("the framework comes from the regolibrary catalogue and cannot change")
 
-// InvalidError says what is wrong with a framework that a user gave.
+// ErrLoadingOff refuses a reload on a hub whose config turns run-time loading off.
+var ErrLoadingOff = errors.New("loading the regolibrary catalogue at run time is off in the hub's config")
+
+// InvalidError says what is wrong with a framework or a request that a user gave.
 type InvalidError struct{ Reason string }
 
 func (e *InvalidError) Error() string { return e.Reason }
+
+// LoadError says why a catalogue could not be loaded. The catalogue in use stays.
+type LoadError struct{ Err error }
+
+func (e *LoadError) Error() string { return "cannot load the regolibrary catalogue: " + e.Err.Error() }
+
+func (e *LoadError) Unwrap() error { return e.Err }
 
 const (
 	maxNameLength        = 100
 	maxDescriptionLength = 1000
 	maxControls          = 1000
 	maxControlIDLength   = 64
+	defaultCheckEvery    = 5 * time.Second
 )
 
-var namePattern = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9._ -]*[A-Za-z0-9])?$`)
+var (
+	namePattern = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9._ -]*[A-Za-z0-9])?$`)
+	releaseTag  = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
+)
 
-// Service lists the bundled and the custom frameworks and changes the custom ones.
-// A custom framework hides a bundled one of the same name, which a later regolibrary release may add.
+// Options turn loading the catalogue at run time on.
+type Options struct {
+	// Catalogues holds the catalogue that every hub process scores with.
+	Catalogues hub.CatalogueStore
+	// Load fetches the catalogue of the configured URL, or of the release tag version when it is not empty.
+	Load func(ctx context.Context, version string) (hub.Catalogue, error)
+	// TakesVersion tells whether the configured URL is that of a latest release, so that a reload may name another.
+	TakesVersion bool
+	// LatestURL is the configured URL when the config leaves it at its default, else empty.
+	// A bundled catalogue of a newer release then wins over one loaded from that URL.
+	LatestURL string
+	// CheckEvery is how long a process scores with the catalogue it read before it looks at the store again.
+	CheckEvery time.Duration
+}
+
+// Service lists the frameworks of the regolibrary catalogue and the custom ones, and changes the custom ones.
+// A custom framework hides one of the catalogue of the same name, which a later regolibrary release may add.
 type Service struct {
-	store     hub.FrameworkStore
-	catalogue catalogue
+	store   hub.FrameworkStore
+	bundled *Catalogue
+	opts    Options
+
+	mu      sync.Mutex
+	current *Catalogue
+	// seen is the stored generation that current was chosen from, or -1 before the first look.
+	seen    int64
+	checked time.Time
 }
 
 // New returns the service over the catalogue that hack/compliance-map writes, usually Regolibrary.
 func New(store hub.FrameworkStore, regolibrary []byte) (*Service, error) {
-	c, err := parseCatalogue(regolibrary)
+	return NewLoading(store, regolibrary, Options{})
+}
+
+// NewLoading returns the service over regolibrary and the catalogue that opts load. Without opts.Catalogues
+// it keeps regolibrary and loads nothing.
+func NewLoading(store hub.FrameworkStore, regolibrary []byte, opts Options) (*Service, error) {
+	bundled, err := parseCatalogue(regolibrary)
 	if err != nil {
 		return nil, err
 	}
-	return &Service{store: store, catalogue: c}, nil
-}
-
-// Version is the bundled regolibrary release, such as regolibrary/v2.0.39.
-func (s *Service) Version() string { return s.catalogue.version }
-
-// Controls returns the controls of the bundled release ordered by ID.
-func (s *Service) Controls() []Control { return slices.Clone(s.catalogue.controls) }
-
-// BundledControlIDs returns the controls of the bundled frameworks.
-func (s *Service) BundledControlIDs() []string {
-	var ids []string
-	for _, framework := range s.catalogue.bundled {
-		ids = append(ids, framework.ControlIDs...)
+	bundled.Bundled = true
+	if opts.CheckEvery == 0 {
+		opts.CheckEvery = defaultCheckEvery
 	}
-	slices.Sort(ids)
-	return slices.Compact(ids)
+	return &Service{store: store, bundled: bundled, opts: opts, current: bundled, seen: -1}, nil
 }
 
-// UnknownControls returns the controls of the framework that the bundled release does not have.
-func (s *Service) UnknownControls(framework hub.Framework) []string {
-	unknown := []string{}
-	for _, id := range framework.ControlIDs {
-		if !s.catalogue.known[id] {
-			unknown = append(unknown, id)
+// Loading tells whether the hub loads catalogues at run time.
+func (s *Service) Loading() bool { return s.opts.Catalogues != nil }
+
+// Bundled returns the catalogue bundled with the hub.
+func (s *Service) Bundled() *Catalogue { return s.bundled }
+
+// Catalogue returns the catalogue in use: the stored one, or the bundled one when there is none, when the
+// stored one does not parse, or when it came from the default URL and the bundled one is of a newer release.
+func (s *Service) Catalogue(ctx context.Context) (*Catalogue, error) {
+	if !s.Loading() {
+		return s.bundled, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.seen >= 0 && time.Since(s.checked) < s.opts.CheckEvery {
+		return s.current, nil
+	}
+	generation, err := s.opts.Catalogues.Generation(ctx)
+	if err != nil {
+		return nil, err
+	}
+	s.checked = time.Now()
+	if generation == s.seen {
+		return s.current, nil
+	}
+	return s.readStored(ctx)
+}
+
+// readStored chooses the catalogue in use from the stored one. The caller holds mu.
+func (s *Service) readStored(ctx context.Context) (*Catalogue, error) {
+	stored, err := s.opts.Catalogues.Get(ctx)
+	if errors.Is(err, hub.ErrNotFound) {
+		s.use(s.bundled, 0)
+		return s.current, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	loaded, err := parseCatalogue(stored.Data)
+	switch {
+	case err != nil:
+		logger.L().Warning("the stored regolibrary catalogue does not parse, so the hub uses the bundled one",
+			helpers.String("url", stored.URL), helpers.Error(err))
+		s.use(s.bundled, stored.Generation)
+	case s.opts.LatestURL != "" && stored.URL == s.opts.LatestURL && loaded.olderThan(s.bundled):
+		s.use(s.bundled, stored.Generation)
+	default:
+		loaded.URL, loaded.LoadedAt, loaded.Generation = stored.URL, stored.LoadedAt, stored.Generation
+		s.use(loaded, stored.Generation)
+	}
+	return s.current, nil
+}
+
+func (s *Service) use(c *Catalogue, generation int64) {
+	if s.current != c && (s.current.Version != c.Version || s.current.Generation != c.Generation || s.current.Bundled != c.Bundled) {
+		logger.L().Info("regolibrary catalogue in use", helpers.String("version", c.Version),
+			helpers.String("bundled", strconv.FormatBool(c.Bundled)), helpers.String("url", c.URL))
+	}
+	s.current, s.seen = c, generation
+}
+
+// Reload loads the catalogue of the configured URL, or of the release tag version, and stores it for every hub
+// process. It returns the catalogue in use afterwards and whether the stored one changed. On a LoadError the
+// catalogue in use stays.
+func (s *Service) Reload(ctx context.Context, version string) (*Catalogue, bool, error) {
+	if !s.Loading() {
+		return nil, false, ErrLoadingOff
+	}
+	if version != "" {
+		if !releaseTag.MatchString(version) {
+			return nil, false, &InvalidError{"version: a release tag such as v2.0.39"}
+		}
+		if !s.opts.TakesVersion {
+			return nil, false, &InvalidError{"version: the hub's catalogue URL names one release, so a reload cannot name another"}
 		}
 	}
-	return unknown
+	loaded, err := s.opts.Load(ctx, version)
+	if err != nil {
+		return nil, false, &LoadError{err}
+	}
+	if _, err := parseCatalogue(loaded.Data); err != nil {
+		return nil, false, &LoadError{fmt.Errorf("%s: %w", loaded.URL, err)}
+	}
+	loaded.LoadedAt = time.Now().UTC()
+	replaced, err := s.opts.Catalogues.Put(ctx, loaded)
+	if err != nil {
+		return nil, false, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.checked = time.Now()
+	current, err := s.readStored(ctx)
+	return current, replaced, err
 }
 
-// Frameworks returns the bundled and the custom frameworks ordered by name. The custom ones are read anew each time.
+// CatalogueControlIDs returns the controls of the frameworks of the catalogue in use.
+func (s *Service) CatalogueControlIDs(ctx context.Context) ([]string, error) {
+	c, err := s.Catalogue(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return c.ControlIDs(), nil
+}
+
+// Frameworks returns the catalogue's and the custom frameworks ordered by name. The custom ones are read anew each time.
 func (s *Service) Frameworks(ctx context.Context) ([]hub.Framework, error) {
+	c, err := s.Catalogue(ctx)
+	if err != nil {
+		return nil, err
+	}
 	custom, err := s.store.List(ctx)
 	if err != nil {
 		return nil, err
 	}
 	frameworks := custom
-	for _, bundled := range s.catalogue.bundled {
-		if !slices.ContainsFunc(custom, func(framework hub.Framework) bool { return strings.EqualFold(framework.Name, bundled.Name) }) {
-			bundled.ControlIDs = slices.Clone(bundled.ControlIDs)
-			frameworks = append(frameworks, bundled)
+	for _, regolibrary := range c.frameworks {
+		if !slices.ContainsFunc(custom, func(framework hub.Framework) bool { return strings.EqualFold(framework.Name, regolibrary.Name) }) {
+			regolibrary.ControlIDs = slices.Clone(regolibrary.ControlIDs)
+			frameworks = append(frameworks, regolibrary)
 		}
 	}
 	slices.SortFunc(frameworks, func(a, b hub.Framework) int { return strings.Compare(a.Name, b.Name) })
@@ -96,21 +228,28 @@ func (s *Service) Get(ctx context.Context, name string) (hub.Framework, error) {
 	if !errors.Is(err, hub.ErrNotFound) {
 		return framework, err
 	}
-	bundled, ok := s.catalogue.bundledFramework(name)
+	c, err := s.Catalogue(ctx)
+	if err != nil {
+		return hub.Framework{}, err
+	}
+	regolibrary, ok := c.framework(name)
 	if !ok {
 		return hub.Framework{}, hub.ErrNotFound
 	}
-	bundled.ControlIDs = slices.Clone(bundled.ControlIDs)
-	return bundled, nil
+	return regolibrary, nil
 }
 
-// Create makes a custom framework. A taken name, bundled or custom, in any case, is hub.ErrAlreadyExists.
+// Create makes a custom framework. A taken name, of the catalogue or custom, in any case, is hub.ErrAlreadyExists.
 func (s *Service) Create(ctx context.Context, name, description string, controlIDs []string) (hub.Framework, error) {
 	framework, err := newFramework(name, description, controlIDs)
 	if err != nil {
 		return hub.Framework{}, err
 	}
-	if _, bundled := s.catalogue.bundledFramework(name); bundled {
+	c, err := s.Catalogue(ctx)
+	if err != nil {
+		return hub.Framework{}, err
+	}
+	if _, taken := c.framework(name); taken {
 		return hub.Framework{}, hub.ErrAlreadyExists
 	}
 	if err := s.store.Create(ctx, framework); err != nil {
@@ -169,11 +308,15 @@ func (s *Service) Delete(ctx context.Context, name string) error {
 	return s.store.Delete(ctx, name)
 }
 
-// custom returns the custom framework of that name, ErrBundled for a bundled one, or hub.ErrNotFound.
+// custom returns the custom framework of that name, ErrBundled for one of the catalogue, or hub.ErrNotFound.
 func (s *Service) custom(ctx context.Context, name string) (hub.Framework, error) {
 	framework, err := s.store.Get(ctx, name)
 	if errors.Is(err, hub.ErrNotFound) {
-		if _, bundled := s.catalogue.bundledFramework(name); bundled {
+		c, err := s.Catalogue(ctx)
+		if err != nil {
+			return hub.Framework{}, err
+		}
+		if _, regolibrary := c.framework(name); regolibrary {
 			return hub.Framework{}, ErrBundled
 		}
 	}

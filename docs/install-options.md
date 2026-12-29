@@ -76,4 +76,5 @@ UI then sets the token.
 - `config.reconcileInterval`: how often the hub compares its copy with each cluster.
   `1h` by default. Each cluster can have its own, set on the Clusters page.
 - `config.metricsWithoutToken: true` opens `/metrics` without the token.
+- `config.catalogue.load` and `config.catalogue.url`: where the hub loads its compliance frameworks from, or `load: false` for an air-gapped hub. See [compliance.md](compliance.md).
 - `resources`, `nodeSelector`, `tolerations` and `affinity` apply to the hub's pods.

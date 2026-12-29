@@ -52,6 +52,7 @@ curl -s -H "Authorization: Bearer $TOKEN" "$HUB/api/v1/compliance?framework=nsa"
 | `GET /api/v1/compliance` | Framework scores per cluster, with `framework` |
 | `GET /api/v1/workloads/{name}` | One workload across clusters |
 | `GET /api/v1/frameworks`, `/api/v1/controls` | The frameworks and controls the hub scores |
+| `POST /api/v1/controls/reload` | Loads a regolibrary release: see [compliance.md](compliance.md) |
 
 The counts keep what Kubescape reports: six severities, and `all` beside `relevant`
 (vulnerabilities in code that was loaded at runtime).
@@ -76,7 +77,7 @@ without its values: see [sync.md](sync.md#secrets).
 ## Custom frameworks
 
 The **Frameworks** page makes a framework from a list of controls, or imports a Kubescape
-framework file. The hub scores it like the bundled ones, on its pages, in the API and
+framework file. The hub scores it like those of the regolibrary catalogue, on its pages, in the API and
 in `/metrics`. `POST /api/v1/frameworks` and `POST /api/v1/frameworks/import` do the same.
 
 Next: [metrics.md](metrics.md) for Prometheus and Grafana.
