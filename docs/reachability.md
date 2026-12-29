@@ -15,7 +15,9 @@ The hub takes it from the first of these that is set:
 2. `config.externalAddress` in the chart's values;
 3. the ingress host, with `https` when `ingress.tls.secretName` is set.
 
-Once set on the Settings page, the address no longer follows the chart's values.
+Once set on the Settings page, the address no longer follows the chart's values. To go
+back to them, press **Use the configured address** there, or send
+`PUT /api/v1/settings` with `{"externalAddress": ""}`.
 A changed address does not reach clusters that are connected already: run their
 Helm command again with the new `server`.
 

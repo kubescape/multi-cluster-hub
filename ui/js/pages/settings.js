@@ -27,22 +27,33 @@ function showSettings(s) {
     ? "It is not set yet."
     : s.externalAddressSource === "config"
       ? "The current value comes from the hub's config file."
-      : "The current value was set here or through the API.";
+      : "The current value was set here or through the API. It wins over the hub's config file until you use the configured address again.";
+  $("#settings-reset").classList.toggle("hidden", s.externalAddressSource !== "settings");
+}
+
+/* Sends the new value and shows the result: "" makes the config file's value apply again. */
+function saveAddress(address) {
+  showError("#settings-error", "");
+  api("PUT", "api/v1/settings", { externalAddress: address }).then(function (s) {
+    showSettings(s);
+    var note = $("#settings-saved");
+    note.classList.remove("hidden");
+    setTimeout(function () { note.classList.add("hidden"); }, 2000);
+  }).catch(function (err) {
+    showError("#settings-error", err.message);
+  });
 }
 
 function wireSettings() {
   $("#settings-form").addEventListener("submit", function (ev) {
     ev.preventDefault();
-    showError("#settings-error", "");
     var address = $("#settings-address").value.trim();
-    api("PUT", "api/v1/settings", { externalAddress: address }).then(function (s) {
-      showSettings(s);
-      var note = $("#settings-saved");
-      note.classList.remove("hidden");
-      setTimeout(function () { note.classList.add("hidden"); }, 2000);
-    }).catch(function (err) {
-      showError("#settings-error", err.message);
-    });
+    /* An empty box would clear the address: only the reset button may do that. */
+    if (!address) { $("#settings-address").focus(); return; }
+    saveAddress(address);
+  });
+  $("#settings-reset").addEventListener("click", function () {
+    saveAddress("");
   });
 
   $("#token-generate").addEventListener("click", function () {

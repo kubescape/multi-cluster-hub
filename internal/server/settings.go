@@ -16,6 +16,8 @@ type Settings interface {
 	// the value comes from the hub's config file.
 	ExternalAddress(ctx context.Context) (address string, fromConfig bool, err error)
 	SetExternalAddress(ctx context.Context, address string) error
+	// ClearExternalAddress makes the config file's value apply again.
+	ClearExternalAddress(ctx context.Context) error
 }
 
 const maxSettingsBody = 4 << 10
@@ -56,7 +58,8 @@ func getSettings(settings Settings) http.HandlerFunc {
 func updateSettings(settings Settings) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
-			ExternalAddress string `json:"externalAddress"`
+			// A pointer, so that a missing field stays an error and only "" clears.
+			ExternalAddress *string `json:"externalAddress"`
 		}
 		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxSettingsBody))
 		decoder.DisallowUnknownFields()
@@ -64,7 +67,20 @@ func updateSettings(settings Settings) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "the body is not a valid settings object")
 			return
 		}
-		address, err := config.ParseExternalAddress(request.ExternalAddress)
+		if request.ExternalAddress == nil {
+			writeError(w, http.StatusBadRequest, "externalAddress is missing")
+			return
+		}
+		if *request.ExternalAddress == "" {
+			if err := settings.ClearExternalAddress(r.Context()); err != nil {
+				logger.L().Error("cannot store the settings", helpers.Error(err))
+				writeError(w, http.StatusInternalServerError, "cannot store the settings")
+				return
+			}
+			writeSettings(w, r, settings)
+			return
+		}
+		address, err := config.ParseExternalAddress(*request.ExternalAddress)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "externalAddress: "+err.Error())
 			return

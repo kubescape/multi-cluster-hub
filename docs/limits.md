@@ -16,8 +16,6 @@
 - SQLite allows one hub process. More need Postgres.
 - Changing the database (SQLite or Postgres) or the bucket of an installed hub is not supported. Choose them at install.
 - Removing a cluster always purges its data. There is no removal that keeps it.
-- Once the external address is set on the Settings page, the chart's value no longer
-  changes it.
 
 ## The token
 

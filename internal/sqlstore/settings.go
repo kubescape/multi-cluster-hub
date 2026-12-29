@@ -30,6 +30,14 @@ func (s *Settings) ExternalAddress(ctx context.Context) (address string, fromCon
 	return address, false, err
 }
 
+// ClearExternalAddress forgets the stored address, so the config file's value
+// applies again: otherwise a changed chart value never reaches a hub whose address
+// was once set at run time.
+func (s *Settings) ClearExternalAddress(ctx context.Context) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM settings WHERE name = $1`, externalAddressSetting)
+	return err
+}
+
 func (s *Settings) SetExternalAddress(ctx context.Context, address string) error {
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO settings (name, value) VALUES ($1, $2)

@@ -645,7 +645,9 @@ paths:
               required: [externalAddress]
               properties:
                 externalAddress:
-                  $ref: "#/components/schemas/ExternalAddress"
+                  allOf:
+                    - $ref: "#/components/schemas/ExternalAddress"
+                  description: An empty string forgets the address set through this API, so the value of the hub's config file applies again.
       responses:
         "200":
           description: The settings after the change.

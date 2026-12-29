@@ -42,6 +42,15 @@ func TestSettingsExternalAddress(t *testing.T) {
 		check(settings, "https://second.example.com", false)
 
 		// The stored setting survives a restart and wins over a new config value.
-		check(open("https://new-config.example.com"), "https://second.example.com", false)
+		restarted := open("https://new-config.example.com")
+		check(restarted, "https://second.example.com", false)
+
+		// Clearing it lets the config value apply again; clearing twice is no error.
+		for range 2 {
+			if err := restarted.ClearExternalAddress(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		check(restarted, "https://new-config.example.com", true)
 	})
 }

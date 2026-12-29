@@ -59,6 +59,28 @@ func TestSettings(t *testing.T) {
 		}
 	})
 
+	t.Run("put of an empty address goes back to the config value", func(t *testing.T) {
+		handler := NewHandler(Options{Settings: newSettings(t, "hub.example.com"), HubToken: newHubToken(t, true)})
+		if status, _ := settingsCall(t, handler, http.MethodPut, `{"externalAddress": "https://set.example.com"}`); status != http.StatusOK {
+			t.Fatalf("PUT = %d, want 200", status)
+		}
+		for _, method := range []string{http.MethodPut, http.MethodGet} {
+			status, got := settingsCall(t, handler, method, `{"externalAddress": ""}`)
+			if status != http.StatusOK || got.ExternalAddress == nil || *got.ExternalAddress != "https://hub.example.com" || got.ExternalAddressSource != "config" {
+				t.Errorf("%s = %d %+v, want 200, https://hub.example.com, source config", method, status, got)
+			}
+		}
+	})
+
+	t.Run("put of an empty address without a config value leaves none", func(t *testing.T) {
+		handler := NewHandler(Options{Settings: newSettings(t, ""), HubToken: newHubToken(t, true)})
+		settingsCall(t, handler, http.MethodPut, `{"externalAddress": "https://set.example.com"}`)
+		status, got := settingsCall(t, handler, http.MethodPut, `{"externalAddress": ""}`)
+		if status != http.StatusOK || got.ExternalAddress != nil || got.ExternalAddressSource != "config" {
+			t.Errorf("PUT = %d %+v, want 200, no address, source config", status, got)
+		}
+	})
+
 	t.Run("put rejects bad input", func(t *testing.T) {
 		settings := newSettings(t, "hub.example.com")
 		handler := NewHandler(Options{Settings: settings, HubToken: newHubToken(t, true)})
@@ -66,7 +88,7 @@ func TestSettings(t *testing.T) {
 			``,
 			`not json`,
 			`{}`,
-			`{"externalAddress": ""}`,
+			`{"externalAddress": null}`,
 			`{"externalAddress": "ftp://hub.example.com"}`,
 			`{"externalAddress": "https://hub.example.com/pa;th"}`,
 			`{"externalAddress": "hub.example.com", "other": 1}`,
