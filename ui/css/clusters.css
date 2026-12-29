@@ -36,10 +36,3 @@
   word-break: break-all;
 }
 
-.check-label {
-  display: flex;
-  gap: 8px;
-  align-items: flex-start;
-  font-size: 13.5px;
-  margin-top: 8px;
-}

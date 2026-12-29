@@ -118,15 +118,16 @@ paths:
       tags: [clusters]
       operationId: removeCluster
       summary: Remove a member cluster.
-      description: Revokes the cluster's credentials and closes its connection.
+      description: Revokes the cluster's credentials, closes its connection and deletes the data it synced.
       parameters:
         - $ref: "#/components/parameters/ClusterPath"
         - name: purge
           in: query
-          description: Also delete the data the cluster synced.
+          required: true
+          description: Must be true. Removal always deletes the data the cluster synced, so that no data stays without its cluster.
           schema:
             type: boolean
-            default: false
+            enum: [true]
       responses:
         "204":
           description: Removed.

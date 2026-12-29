@@ -125,7 +125,6 @@ var removeClusterName = "";
 function openRemoveDialog(cluster) {
   removeClusterName = cluster.name;
   $("#remove-cluster-name").textContent = cluster.name;
-  $("#remove-purge").checked = false;
   showError("#remove-error", "");
   $("#modal-remove").classList.remove("hidden");
 }
@@ -135,11 +134,6 @@ function wireRemoveDialog() {
     var btn = this;
     btn.disabled = true;
     showError("#remove-error", "");
-    if (!$("#remove-purge").checked) {
-      showError("#remove-error", "Select purge to remove this cluster.");
-      btn.disabled = false;
-      return;
-    }
     request("DELETE", "api/v1/clusters/" + encodeURIComponent(removeClusterName) + "?purge=true").then(function () {
       $("#modal-remove").classList.add("hidden");
       renderClusters();

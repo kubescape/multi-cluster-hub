@@ -67,16 +67,15 @@ curl -s -X PATCH -H "Authorization: Bearer $TOKEN" -d '{"reconcileInterval": "30
 
 ## Remove a cluster
 
-On the Clusters page, press **Remove**, select the purge box and press
-**Revoke & remove**. Or:
+On the Clusters page, press **Remove**, then **Remove & delete data**. Or:
 
 ```sh
 curl -s -X DELETE -H "Authorization: Bearer $TOKEN" "$HUB/api/v1/clusters/prod-us-east?purge=true"
 ```
 
 Removal revokes the cluster's credentials, closes its connection, and purges its data:
-every object it synced and every row derived from them. The hub refuses a removal
-without purge, so that no data stays without its cluster.
+every object it synced and every row derived from them. The request must say
+`purge=true`, so that no data stays without its cluster.
 
 The member cluster keeps running Kubescape, and its synchronizer keeps trying to
 connect. To stop that, uninstall Kubescape there:

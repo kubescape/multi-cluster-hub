@@ -138,16 +138,13 @@
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-remove-title">
     <h2 id="modal-remove-title">Remove cluster</h2>
     <p>Remove <strong id="remove-cluster-name"></strong> from the hub?
-       Its synchronizer credentials will be <strong>revoked</strong> and the
-       cluster will stop streaming data.</p>
-    <label class="check-label">
-      <input type="checkbox" id="remove-purge">
-      Also purge this cluster's synced data from the hub database
-    </label>
+       Its synchronizer credentials will be <strong>revoked</strong>, the
+       cluster will stop streaming data, and <strong>everything it synced will be
+       deleted</strong> from the hub.</p>
     <p class="form-error hidden" id="remove-error"></p>
     <div class="modal-actions">
       <button class="btn" data-close-modal>Cancel</button>
-      <button class="btn btn-danger" id="remove-confirm">Revoke &amp; remove</button>
+      <button class="btn btn-danger" id="remove-confirm">Remove &amp; delete data</button>
     </div>
   </div>
 </div>
