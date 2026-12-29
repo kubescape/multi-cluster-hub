@@ -1,4 +1,4 @@
-/* Kubescape Hub — layout of every page: colours, sidebar, toolbar, page header. */
+/* Kubescape Multi-Cluster Hub — layout of every page: colours, sidebar, toolbar, page header. */
 
 :root {
   --accent: #7c6bf2;
@@ -54,7 +54,6 @@ body {
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 .brand-name { color: #fff; font-weight: 600; font-size: 15px; }
-.brand-sub { font-size: 11px; color: #8d87b5; }
 
 .sidebar nav {
   display: flex;

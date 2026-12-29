@@ -1,4 +1,4 @@
-# Values of the Kubescape multi-cluster hub chart.
+# Values of the Kubescape Multi-Cluster Hub chart.
 
 image:
   # The staging and promote workflows set repository and tag in deploy/*/values.yaml.

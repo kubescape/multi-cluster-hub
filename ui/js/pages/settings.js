@@ -1,4 +1,4 @@
-/* Kubescape Hub UI — Settings page. */
+/* Kubescape Multi-Cluster Hub UI — Settings page. */
 
 function renderSettings() {
   $("#settings-saved").classList.add("hidden");

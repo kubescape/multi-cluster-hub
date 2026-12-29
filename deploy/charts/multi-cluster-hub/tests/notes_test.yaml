@@ -1,0 +1,53 @@
+suite: the install notes
+release:
+  name: hub
+  namespace: hub
+templates:
+  - NOTES.txt
+tests:
+  - it: gives the port-forward command for an in-cluster address, which a browser cannot open
+    set:
+      config:
+        externalAddress: http://hub-multi-cluster-hub.hub.svc:8080
+    asserts:
+      - matchRegexRaw:
+          pattern: Member clusters inside this cluster reach the hub at http://hub-multi-cluster-hub\.hub\.svc:8080\.
+      - matchRegexRaw:
+          pattern: kubectl port-forward -n hub service/hub-multi-cluster-hub 8080
+      - notMatchRegexRaw:
+          pattern: in a browser
+
+  - it: treats a bare .svc.cluster.local address as in-cluster too
+    set:
+      config:
+        externalAddress: hub-multi-cluster-hub.hub.svc.cluster.local
+    asserts:
+      - matchRegexRaw:
+          pattern: kubectl port-forward
+      - notMatchRegexRaw:
+          pattern: in a browser
+
+  - it: tells to open a public address in a browser, with no port-forward
+    set:
+      config:
+        externalAddress: https://hub.example.com/ks-multi-hub
+    asserts:
+      - matchRegexRaw:
+          pattern: Open https://hub\.example\.com/ks-multi-hub/ in a browser\.
+      - notMatchRegexRaw:
+          pattern: port-forward
+
+  - it: does not take a host that only contains .svc for an in-cluster one
+    set:
+      config:
+        externalAddress: https://my.svc.example.com
+    asserts:
+      - matchRegexRaw:
+          pattern: Open https://my\.svc\.example\.com/ in a browser\.
+
+  - it: without an address, says so and gives the port-forward command
+    asserts:
+      - matchRegexRaw:
+          pattern: No external address is set\.
+      - matchRegexRaw:
+          pattern: kubectl port-forward -n hub service/hub-multi-cluster-hub 8080

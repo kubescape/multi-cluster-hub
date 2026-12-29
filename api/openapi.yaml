@@ -1,6 +1,6 @@
 openapi: 3.0.3
 info:
-  title: Kubescape multi-cluster hub API
+  title: Kubescape Multi-Cluster Hub API
   version: 0.1.0
   description: |
     Read-only view of the Kubescape data that member clusters sync to the hub.

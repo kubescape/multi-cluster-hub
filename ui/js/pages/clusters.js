@@ -1,4 +1,4 @@
-/* Kubescape Hub UI — Clusters page, with its add, remove, interval, and synced objects dialogs. */
+/* Kubescape Multi-Cluster Hub UI — Clusters page, with its add, remove, interval, and synced objects dialogs. */
 
 function renderClusters() {
   api("GET", "api/v1/clusters").then(function (data) {

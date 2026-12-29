@@ -1,4 +1,4 @@
-/* Kubescape Hub UI — what every page shares: the active link of the sidebar, closing dialogs,
+/* Kubescape Multi-Cluster Hub UI — what every page shares: the active link of the sidebar, closing dialogs,
  * the refresh toolbar, and the hub token dialog. A page script calls startPage once. */
 
 var currentPage = null;

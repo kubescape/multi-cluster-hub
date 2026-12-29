@@ -43,7 +43,7 @@ func TestServesTheUI(t *testing.T) {
 		contentType string
 		contains    string
 	}{
-		{path: "/", contentType: "text/html", contains: "<title>Kubescape Hub</title>"},
+		{path: "/", contentType: "text/html", contains: "<title>Kubescape Multi-Cluster Hub</title>"},
 		{path: "/workload.html", contentType: "text/html", contains: "js/pages/workload.js"},
 		{path: "/js/pages/clusters.js", contentType: "text/javascript", contains: "api/v1/clusters"},
 		{path: "/css/components.css", contentType: "text/css", contains: ".badge"},

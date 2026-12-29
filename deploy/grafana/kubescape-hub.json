@@ -1,7 +1,7 @@
 {
-  "title": "Kubescape Hub",
+  "title": "Kubescape Multi-Cluster Hub",
   "uid": "kubescape-hub",
-  "description": "Built on the Kubescape Hub's /metrics. Scrape it like any target (path /metrics, interval 1m is enough). /metrics needs the hub token as a bearer token: in Prometheus, set authorization.credentials_file in the scrape config to a file that holds the token. A hub with \"metricsWithoutToken\": true in its config file needs none. A token that must be changed gets 403 until it is replaced. Several hub replicas report the same values, so the panels take the maximum per cluster.",
+  "description": "Built on the Kubescape Multi-Cluster Hub's /metrics. Scrape it like any target (path /metrics, interval 1m is enough). /metrics needs the hub token as a bearer token: in Prometheus, set authorization.credentials_file in the scrape config to a file that holds the token. A hub with \"metricsWithoutToken\": true in its config file needs none. A token that must be changed gets 403 until it is replaced. Several hub replicas report the same values, so the panels take the maximum per cluster.",
   "tags": ["kubescape"],
   "editable": true,
   "graphTooltip": 1,

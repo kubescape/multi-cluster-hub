@@ -1,4 +1,4 @@
-/* Kubescape Hub UI — Vulnerabilities page. */
+/* Kubescape Multi-Cluster Hub UI — Vulnerabilities page. */
 
 var vulnFilters = { cluster: "", namespace: "", kind: "", workload: "", container: "" };
 var vulnSeverity = ""; // filters only the rows of the table

@@ -1,4 +1,4 @@
-/* Kubescape Hub UI — small helpers that several pages use. */
+/* Kubescape Multi-Cluster Hub UI — small helpers that several pages use. */
 
 function $(sel) { return document.querySelector(sel); }
 function $all(sel) { return Array.prototype.slice.call(document.querySelectorAll(sel)); }

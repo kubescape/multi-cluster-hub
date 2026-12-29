@@ -1,4 +1,4 @@
-/* Kubescape Hub UI — REST API page, an explorer. It lists the operations of the hub's own OpenAPI
+/* Kubescape Multi-Cluster Hub UI — REST API page, an explorer. It lists the operations of the hub's own OpenAPI
  * document and sends them to the hub. It knows no endpoint that the document does not name. */
 
 var apiDoc = null; // the document, from api/v1/openapi.json

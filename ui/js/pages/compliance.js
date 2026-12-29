@@ -1,4 +1,4 @@
-/* Kubescape Hub UI — Compliance page. */
+/* Kubescape Multi-Cluster Hub UI — Compliance page. */
 
 var complianceFilterNames = ["cluster", "namespace", "kind", "workload"];
 var complianceFilters = { cluster: "", namespace: "", kind: "", workload: "" };

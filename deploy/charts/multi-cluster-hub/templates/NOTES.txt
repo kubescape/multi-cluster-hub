@@ -1,13 +1,20 @@
-The Kubescape multi-cluster hub is installed in the namespace {{ .Release.Namespace }}.
+The Kubescape Multi-Cluster Hub is installed in the namespace {{ .Release.Namespace }}.
 
 {{- $address := include "hub.externalAddress" . }}
-{{- if $address }}
-
-Open {{ $address }}/ in a browser.
-{{- else }}
+{{- /* A .svc address resolves only inside the cluster, so a browser on this machine cannot open it. */}}
+{{- $inCluster := regexMatch "^(https?://)?[^/:]+\\.svc(\\.cluster\\.local)?(:[0-9]+)?(/|$)" $address }}
+{{- if not $address }}
 
 No external address is set. Member clusters need it to reach the hub.
 Set config.externalAddress or an ingress host, or set it on the hub's Settings page.
+{{- else if $inCluster }}
+
+Member clusters inside this cluster reach the hub at {{ $address }}.
+{{- else }}
+
+Open {{ $address }}/ in a browser.
+{{- end }}
+{{- if or (not $address) $inCluster }}
 To open the UI from this machine:
   kubectl port-forward -n {{ .Release.Namespace }} service/{{ include "hub.fullname" . }} {{ .Values.service.port }}
   then open http://localhost:{{ .Values.service.port }}/

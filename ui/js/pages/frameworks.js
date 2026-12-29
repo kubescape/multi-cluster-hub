@@ -1,4 +1,4 @@
-/* Kubescape Hub UI — Frameworks page: the bundled and custom frameworks, and the dialogs that
+/* Kubescape Multi-Cluster Hub UI — Frameworks page: the bundled and custom frameworks, and the dialogs that
  * make, import, edit and delete custom ones. The hub checks every framework; this page shows its answer. */
 
 var frameworkList = [];   // the frameworks of the last load

@@ -1,4 +1,4 @@
-/* Kubescape Hub UI — requests to the hub API with the hub token. */
+/* Kubescape Multi-Cluster Hub UI — requests to the hub API with the hub token. */
 
 /* Where this browser keeps the hub token. The key holds the directory of the page, so that all
  * pages of one hub share the token, and two hubs under different prefixes of one host do not. */

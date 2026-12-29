@@ -1,4 +1,4 @@
-/* Kubescape Hub UI — the raw object dialog: one synced object as YAML, with downloads. */
+/* Kubescape Multi-Cluster Hub UI — the raw object dialog: one synced object as YAML, with downloads. */
 
 /* The raw API path of the objects of a kind, or of one object when the reference has a name. */
 function rawPath(cluster, ref, format) {

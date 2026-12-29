@@ -1,4 +1,4 @@
-/* Kubescape Hub UI — Workload detail page. The workload is in the address: workload.html?name=… */
+/* Kubescape Multi-Cluster Hub UI — Workload detail page. The workload is in the address: workload.html?name=… */
 
 var workloadFilters = { cluster: "", namespace: "", kind: "", workload: "", container: "" };
 var workloadLoads = 0; // only the newest load may show its answer
