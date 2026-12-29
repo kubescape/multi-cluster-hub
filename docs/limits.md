@@ -20,13 +20,4 @@
 ## The token
 
 - The hub keeps only a hash of its token and cannot show it.
-- The UI cannot reset a lost token. The hub then needs its row `hubTokenHash` deleted from
-  the table `settings` of its database. With the bundled Postgres:
-
-```sh
-kubectl exec --namespace kubescape-hub deployment/multi-cluster-hub-postgres -- \
-  psql -U hub -d hub -c "DELETE FROM settings WHERE name = 'hubTokenHash'"
-```
-
-  The hub then has no token, and its next visitor sets one. Do this only while others
-  cannot reach the hub. With SQLite, the database file is on the hub's volume.
+  [install.md](install.md#reset-a-lost-token) shows how to reset a lost one.

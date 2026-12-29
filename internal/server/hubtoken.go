@@ -38,8 +38,8 @@ const (
 // token the hub takes can travel in a header.
 var hubTokenFormat = regexp.MustCompile(`^[A-Za-z0-9._~+/-]+=*$`)
 
-// checkHubToken returns an error unless the hub would take token as its token.
-func checkHubToken(token string) error {
+// CheckHubToken returns an error unless the hub would take token as its token.
+func CheckHubToken(token string) error {
 	if len(token) < minHubTokenLength || len(token) > maxHubTokenLength || !hubTokenFormat.MatchString(token) {
 		return fmt.Errorf("use %d to %d letters, digits and the characters - . _ ~ + /", minHubTokenLength, maxHubTokenLength)
 	}
@@ -118,7 +118,7 @@ func setHubToken(tokens HubToken) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "the body is not a valid token object")
 			return
 		}
-		if err := checkHubToken(request.Token); err != nil {
+		if err := CheckHubToken(request.Token); err != nil {
 			writeError(w, http.StatusBadRequest, "token: "+err.Error())
 			return
 		}

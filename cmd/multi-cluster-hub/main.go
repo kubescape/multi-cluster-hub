@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -62,6 +64,16 @@ func openDatabase(ctx context.Context, cfg config.Config, secrets config.Secrets
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "reset-token" {
+		if err := resetToken(context.Background(), os.Args[2:], os.Stdin, os.Stdout); err != nil {
+			if !errors.Is(err, flag.ErrHelp) {
+				fmt.Fprintln(os.Stderr, "reset-token:", err)
+			}
+			os.Exit(1)
+		}
+		return
+	}
+
 	configPath := flag.String("config", config.DefaultPath, "path to the configuration file")
 	secretConfigPath := flag.String("secret-config", config.DefaultSecretPath, "path to the secret configuration file")
 	flag.Parse()

@@ -85,6 +85,22 @@ func testHubToken(t *testing.T, kind sqlstoretest.Kind) {
 		t.Error("Replace() with the mark did not set it")
 	}
 
+	if err := tokens.Reset(ctx, first, false); err != nil {
+		t.Fatal(err)
+	}
+	if !accepts(first) || accepts(second) {
+		t.Error("after Reset the hub must accept the reset token only")
+	}
+	if _, mustChange := status(); mustChange {
+		t.Error("Reset() without the mark kept the mark")
+	}
+	if err := tokens.Reset(ctx, second, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, mustChange := status(); !mustChange {
+		t.Error("Reset() with the mark did not set it")
+	}
+
 	// Another hub process on the same database knows the token, and the table holds no token.
 	if mustChange, err := sqlstore.NewHubToken(open(t)).Verify(ctx, second); err != nil || !mustChange {
 		t.Errorf("another process: Verify() = %v, %v; want true, nil", mustChange, err)
@@ -96,4 +112,21 @@ func testHubToken(t *testing.T, kind sqlstoretest.Kind) {
 	if strings.Contains(stored, second) || len(stored) != 64 {
 		t.Errorf("the settings table holds a value of %d characters, want a SHA-256 hash and not the token", len(stored))
 	}
+}
+
+// An operator who lost the token resets it on a hub that may also have none.
+func TestHubTokenResetWithoutToken(t *testing.T) {
+	sqlstoretest.Run(t, func(t *testing.T, kind sqlstoretest.Kind) {
+		db := kind.New(t)(t)
+		if err := sqlstore.Migrate(t.Context(), db); err != nil {
+			t.Fatal(err)
+		}
+		tokens := sqlstore.NewHubToken(db)
+		if err := tokens.Reset(t.Context(), "reset-token-0123456789", false); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tokens.Verify(t.Context(), "reset-token-0123456789"); err != nil {
+			t.Errorf("Verify() after Reset on a hub without a token: %v", err)
+		}
+	})
 }

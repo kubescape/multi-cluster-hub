@@ -51,6 +51,18 @@ Sign in with it. The hub asks you for a new token at once. Until you set one, it
 serves no data. The new token guards the UI, the API and `/metrics`.
 [api.md](api.md) shows how to change it with `curl`.
 
+## Reset a lost token
+
+Put a new token of 16 to 128 characters in a file, then run:
+
+```sh
+kubectl exec -i --namespace kubescape-hub deployment/multi-cluster-hub -- \
+  multi-cluster-hub reset-token < new-token.txt
+```
+
+The old token stops working at once. With `-must-change` before `<`, the new token
+must be changed at its first use.
+
 ## Next
 
 1. Give the hub an address that member clusters reach: [reachability.md](reachability.md).

@@ -99,6 +99,20 @@ func (h *HubToken) Replace(ctx context.Context, token string, mustChange bool) e
 	})
 }
 
+// Reset makes token the hub token whether or not the hub had one: it is for an
+// operator who lost the token, so unlike Replace it needs no current token.
+func (h *HubToken) Reset(ctx context.Context, token string, mustChange bool) error {
+	return h.inTx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO settings (name, value) VALUES ($1, $2)
+			ON CONFLICT (name) DO UPDATE SET value = excluded.value`,
+			hubTokenSetting, hashAccessKey(token)); err != nil {
+			return err
+		}
+		return setMustChange(ctx, tx, mustChange)
+	})
+}
+
 func setMustChange(ctx context.Context, tx *sql.Tx, mustChange bool) error {
 	if !mustChange {
 		_, err := tx.ExecContext(ctx, `DELETE FROM settings WHERE name = $1`, hubTokenMustChangeSetting)
