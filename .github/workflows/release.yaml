@@ -1,0 +1,127 @@
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the version from the tag and the image from the PROD values
+        run: |
+          # No build metadata: an OCI tag cannot hold "+".
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::the tag $GITHUB_REF_NAME is not v<semver>"
+            exit 1
+          fi
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          repository="$(yq '.image.repository' deploy/prod/values.yaml)"
+          tag="$(yq '.image.tag' deploy/prod/values.yaml)"
+          # The chart's default repository is this one, so a release of another would not run.
+          if [[ "$repository" != "$image" || ! "$tag" =~ ^sha-[0-9a-f]{12}$ ]]; then
+            echo "::error::deploy/prod/values.yaml at $GITHUB_REF_NAME names no image of $image with a tag sha-<12 hex>: '$repository:$tag'"
+            exit 1
+          fi
+          {
+            echo "VERSION=${GITHUB_REF_NAME#v}"
+            echo "IMAGE=$image"
+            echo "TAG=$tag"
+            echo "CHARTS=oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts"
+          } >> "$GITHUB_ENV"
+
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          # The same Helm as the release of the kubescape-operator chart.
+          version: v3.19.0
+
+      # Before the digests are pinned: the tests check the chart's defaults, which pin none.
+      - name: Test the chart
+        run: |
+          helm plugin install https://github.com/helm-unittest/helm-unittest --version v1.0.3
+          helm unittest deploy/charts/multi-cluster-hub
+
+      - name: Pin the version and the digest of every image
+        env:
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: |
+          chart=deploy/charts/multi-cluster-hub
+          echo "$REGISTRY_TOKEN" | docker login ghcr.io --username "$REGISTRY_USER" --password-stdin
+          if ! digest="$(docker buildx imagetools inspect "$IMAGE:$TAG" --format '{{.Manifest.Digest}}')"; then
+            echo "::error::$IMAGE:$TAG, the image of deploy/prod/values.yaml, is not in the registry"
+            exit 1
+          fi
+          echo "HUB_DIGEST=$digest" >> "$GITHUB_ENV"
+          DIGEST="$digest" yq -i '.image.digest = strenv(DIGEST)' "$chart/values.yaml"
+          for image in .hubToken.image .postgres.bundled.image .seaweedfs.image; do
+            ref="$(yq "$image.repository + \":\" + $image.tag" "$chart/values.yaml")"
+            if ! digest="$(docker buildx imagetools inspect "$ref" --format '{{.Manifest.Digest}}')"; then
+              echo "::error::cannot read the digest of $ref"
+              exit 1
+            fi
+            echo "$ref is $digest"
+            DIGEST="$digest" yq -i "$image.digest = strenv(DIGEST)" "$chart/values.yaml"
+          done
+          yq -i '.version = strenv(VERSION) | .appVersion = strenv(VERSION)' "$chart/Chart.yaml"
+
+      - name: Lint and package the chart
+        run: |
+          helm lint deploy/charts/multi-cluster-hub
+          helm package deploy/charts/multi-cluster-hub --destination "$RUNNER_TEMP/chart"
+
+      - name: Check that the packaged chart pins every image by digest
+        run: |
+          chart="$RUNNER_TEMP/chart/multi-cluster-hub-$VERSION.tgz"
+          # The bundled Postgres renders only when enabled.
+          for bundled in false true; do
+            images="$(helm template hub "$chart" --set postgres.bundled.enabled="$bundled" | grep -E '^[[:space:]-]*image:')"
+            if [[ -z "$images" ]] || grep -v '@sha256:' <<< "$images"; then
+              echo "::error::the packaged chart renders an image without a digest (postgres.bundled.enabled=$bundled)"
+              exit 1
+            fi
+          done
+
+      - name: Tag the PROD image with the version
+        env:
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: |
+          echo "$REGISTRY_TOKEN" | docker login ghcr.io --username "$REGISTRY_USER" --password-stdin
+          # Without --prefer-index=false, a single-platform image would get a new index and digest.
+          docker buildx imagetools create --prefer-index=false --tag "$IMAGE:$VERSION" "$IMAGE:$TAG"
+          released="$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{.Manifest.Digest}}')"
+          if [[ "$released" != "$HUB_DIGEST" ]]; then
+            echo "::error::$IMAGE:$VERSION has the digest $released, not $HUB_DIGEST of $IMAGE:$TAG"
+            exit 1
+          fi
+          echo "$IMAGE:$VERSION is $IMAGE:$TAG, $HUB_DIGEST"
+
+      - name: Attest the chart
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/chart/*.tgz
+
+      - name: Push the chart
+        env:
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: |
+          echo "$REGISTRY_TOKEN" | helm registry login ghcr.io --username "$REGISTRY_USER" --password-stdin
+          helm push "$RUNNER_TEMP/chart/multi-cluster-hub-$VERSION.tgz" "$CHARTS"

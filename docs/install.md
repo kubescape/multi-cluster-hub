@@ -7,22 +7,23 @@ adds Postgres, your own bucket and more replicas. For a VM without Kubernetes, u
 
 ## What you need
 
-- A Kubernetes cluster and Helm 3.
+- A Kubernetes cluster and Helm 3.8 or later, which installs charts from OCI registries.
 - A default storage class. The hub asks for two volumes: 1 GiB and 10 GiB.
 - An address that the member clusters can reach. [reachability.md](reachability.md)
   says how. You can set it after the install.
 
 ## Install
 
-The chart is in the hub's repository:
+The chart is published on `ghcr.io`, next to the hub's image:
 
 ```sh
-git clone https://github.com/kubescape/multi-cluster-hub.git
-cd multi-cluster-hub
-helm install multi-cluster-hub deploy/charts/multi-cluster-hub \
+helm install multi-cluster-hub oci://ghcr.io/kubescape/charts/multi-cluster-hub \
   --namespace kubescape-hub --create-namespace
 kubectl rollout status deployment/multi-cluster-hub --namespace kubescape-hub
 ```
+
+Helm takes the latest release; `--version` picks another. Each chart release runs the
+image of the same version.
 
 The defaults run:
 

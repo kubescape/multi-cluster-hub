@@ -39,7 +39,10 @@ end-to-end tests need a cluster.
 ## Branches and pipeline
 
 - Pull requests to `staging` and `main` run vet, tests, and an image build.
-- A push to `staging` pushes the image to `ghcr.io` and sets it in
-  `deploy/staging/values.yaml`.
+- A push to `staging` builds the image for `amd64` and `arm64`, pushes it to
+  `ghcr.io`, attests it, and sets it in `deploy/staging/values.yaml`. Only this
+  workflow pushes images.
 - Merging `staging` into `main` opens a pull request that sets the same image
   in `deploy/prod/values.yaml`. The Kubescape maintainers are asked to review it.
+- A tag `v<semver>` gives the PROD image that version and publishes the chart of
+  the same version: [RELEASING.md](../RELEASING.md).

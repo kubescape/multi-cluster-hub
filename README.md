@@ -9,15 +9,13 @@ to the hub. The hub is read-only: it never writes to a member cluster.
 
 ## Quick start
 
-You need a Kubernetes cluster, Helm 3, `kubectl`, `curl` and `jq`. These three steps
-install the hub and connect the cluster it runs in.
+You need a Kubernetes cluster, Helm 3.8 or later, `kubectl`, `curl` and `jq`. These three steps install the hub and connect the cluster it runs in.
 
 **1. Install the hub** with a token of your own:
 
 ```sh
-git clone https://github.com/kubescape/multi-cluster-hub.git && cd multi-cluster-hub
 export TOKEN=$(LC_ALL=C tr -dc A-Za-z0-9 < /dev/urandom | head -c 40)
-helm install multi-cluster-hub deploy/charts/multi-cluster-hub \
+helm install multi-cluster-hub oci://ghcr.io/kubescape/charts/multi-cluster-hub \
   --namespace kubescape-hub --create-namespace \
   --set hubToken.initial=value --set hubToken.value=$TOKEN \
   --set config.externalAddress=http://multi-cluster-hub.kubescape-hub.svc:8080
@@ -61,4 +59,4 @@ To connect other clusters, give the hub an address they reach
 4. [Use the API](docs/api.md), and [metrics and the Grafana dashboard](docs/metrics.md).
 5. [How the hub keeps its copy](docs/sync.md), and what it does when something fails.
 6. [Known limitations](docs/limits.md).
-7. [Develop the hub](docs/development.md): run it from source, tests, the pipeline.
+7. [Develop the hub](docs/development.md): run it from source, tests, the pipeline, and [cut a release](RELEASING.md).

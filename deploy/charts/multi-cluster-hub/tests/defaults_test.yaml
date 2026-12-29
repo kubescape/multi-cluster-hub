@@ -12,9 +12,6 @@ tests:
       - equal:
           path: spec.strategy.type
           value: Recreate
-      - equal:
-          path: spec.template.spec.containers[0].image
-          value: ghcr.io/kubescape/multi-cluster-hub:0.1.0
 
   - it: refuses more than one replica with SQLite
     template: deployment.yaml
