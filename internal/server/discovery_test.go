@@ -49,6 +49,34 @@ func TestServiceDiscovery(t *testing.T) {
 	}
 }
 
+// A changed external address reaches the next member that asks.
+func TestServiceDiscoveryFollowsTheExternalAddress(t *testing.T) {
+	settings := newSettings(t, "https://old.example.com")
+	hub := httptest.NewServer(NewHandler(Options{Settings: settings}))
+	defer hub.Close()
+	synchronizerURL := func() string {
+		t.Helper()
+		client, err := v3.NewServiceDiscoveryClientV3(hub.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		services, err := servicediscovery.GetServices(client)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return services.GetSynchronizerUrl()
+	}
+	if got := synchronizerURL(); got != "wss://old.example.com/synchronizer" {
+		t.Fatalf("synchronizer URL = %q, want the old address", got)
+	}
+	if err := settings.SetExternalAddress(t.Context(), "https://new.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if got := synchronizerURL(); got != "wss://new.example.com/synchronizer" {
+		t.Errorf("synchronizer URL = %q after the change, want the new address", got)
+	}
+}
+
 func TestServiceDiscoveryWithoutExternalAddress(t *testing.T) {
 	rec := httptest.NewRecorder()
 	NewHandler(Options{Settings: newSettings(t, "")}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, v3.ServiceDiscoveryPathV3, nil))

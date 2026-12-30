@@ -1,10 +1,9 @@
 package server
 
 import (
-	"encoding/json"
 	"net/http"
 
-	"github.com/kubescape/backend/pkg/servicediscovery/schema"
+	"github.com/kubescape/backend/pkg/servicediscovery"
 	v3 "github.com/kubescape/backend/pkg/servicediscovery/v3"
 	"github.com/kubescape/go-logger"
 	"github.com/kubescape/go-logger/helpers"
@@ -30,7 +29,7 @@ func synchronizerURL(externalAddress string) (string, error) {
 
 // serviceDiscovery tells member clusters where the synchronizer is. The other
 // services of a Kubescape backend stay empty: the hub does not have them.
-// It does not use the library's response writer because of kubescape/backend#68.
+// The library's server caches its first answer, and the external address can change, so each request gets a new one.
 func serviceDiscovery(settings Settings) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		externalAddress, _, err := settings.ExternalAddress(r.Context())
@@ -48,11 +47,6 @@ func serviceDiscovery(settings Settings) http.HandlerFunc {
 			writeError(w, http.StatusInternalServerError, "the hub's external address is not valid")
 			return
 		}
-		services, err := json.Marshal(v3.ServicesV3{SynchronizerUrl: url})
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "cannot encode the services")
-			return
-		}
-		writeJSON(w, http.StatusOK, schema.ServiceDiscoveryResponse{Version: v3.ApiVersion, Response: services})
+		servicediscovery.WriteServiceDiscoveryResponse(w, v3.NewServiceDiscoveryServerV3(v3.ServicesV3{SynchronizerUrl: url}))
 	}
 }
