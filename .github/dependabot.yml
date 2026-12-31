@@ -2,10 +2,13 @@ version: 2
 updates:
   - package-ecosystem: docker
     directory: /build
+    # Updates go through the staging build, like every other change.
+    target-branch: staging
     schedule:
       interval: weekly
   - package-ecosystem: gomod
     directory: /
+    target-branch: staging
     schedule:
       interval: weekly
     groups:
@@ -16,5 +19,6 @@ updates:
         versions: [">= 0.1.0"]
   - package-ecosystem: github-actions
     directory: /
+    target-branch: staging
     schedule:
       interval: weekly
