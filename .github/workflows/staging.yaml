@@ -24,12 +24,15 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
       packages: write
       id-token: write
       attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # staging takes pushes only through pull requests; this deploy key may bypass that.
+          ssh-key: ${{ secrets.STAGING_DEPLOY_KEY }}
 
       - name: Build and push the image
         env:
