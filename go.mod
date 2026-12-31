@@ -10,7 +10,7 @@ require (
 	github.com/evanphx/json-patch v5.9.11+incompatible
 	github.com/gobwas/ws v1.6.1
 	github.com/google/uuid v1.6.0
-	github.com/jackc/pgx/v5 v5.14.0
+	github.com/jackc/pgx/v5 v5.14.1
 	github.com/kubescape/backend v0.0.60
 	github.com/kubescape/go-logger v0.0.38
 	github.com/kubescape/storage v0.0.451
