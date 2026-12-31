@@ -5,6 +5,7 @@ on:
     branches: [staging]
     paths-ignore:
       - deploy/**
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -15,6 +16,8 @@ concurrency:
 
 jobs:
   test:
+    # A manual run from another branch would deploy that branch's image to staging.
+    if: github.ref == 'refs/heads/staging'
     uses: ./.github/workflows/ci.yaml
 
   image:
