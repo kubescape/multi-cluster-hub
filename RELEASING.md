@@ -61,6 +61,7 @@ The second prints that tag.
 
 ## The first release
 
+A push that only creates `staging` from `main` builds nothing: start the staging workflow with `gh workflow run staging.yaml --ref staging`, or from the Actions tab.
 The workflows push with the repository's `GITHUB_TOKEN`. A package they create is
 private and linked to this repository. After the first release, an owner of the
 `kubescape` organization makes the packages `multi-cluster-hub` and
