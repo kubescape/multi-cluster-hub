@@ -1,5 +1,5 @@
 # Helm values for the staging hub.
 # The staging workflow sets the image on every push to the staging branch.
 image:
-  repository: ""
-  tag: ""
+  repository: "ghcr.io/kubescape/multi-cluster-hub"
+  tag: "sha-ed3039e112ac"
