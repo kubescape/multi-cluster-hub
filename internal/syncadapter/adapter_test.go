@@ -606,6 +606,33 @@ func TestAdapterDoesNotStartWhenItCannotReconcile(t *testing.T) {
 	}
 }
 
+// The server core stops the adapter from its sending goroutine when a send
+// fails, which can be while Start still reconciles.
+func TestAdapterStoppedWhileStarting(t *testing.T) {
+	adapter, ctx, cluster, s := newAdapter(t, realIngester(t))
+	stopped := make(chan error, 1)
+	var once sync.Once
+	adapter.RegisterCallbacks(ctx, domain.Callbacks{
+		Batch: func(context.Context, domain.Kind, domain.BatchType, domain.BatchItems) error {
+			once.Do(func() { go func() { stopped <- adapter.Stop(ctx) }() })
+			return nil
+		},
+	})
+	if err := adapter.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-stopped; err != nil {
+		t.Fatal(err)
+	}
+	// The core stops the adapter again when the connection ends.
+	if err := adapter.Stop(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if s.cluster(t, cluster).Connected {
+		t.Error("the cluster is connected")
+	}
+}
+
 // syncConfig is the config map of a cluster's synchronizer, as the chart writes it.
 const syncConfig = `{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"synchronizer","namespace":"kubescape","resourceVersion":"4"},` +
 	`"data":{"config.json":"{\"inCluster\":{\"resources\":[` +

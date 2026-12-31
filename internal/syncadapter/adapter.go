@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -46,9 +47,14 @@ type Adapter struct {
 	opts            Options
 	client          domain.ClientIdentifier
 	callbacks       domain.Callbacks
-	stopPasses      context.CancelFunc
 	closeConnection func()
 	paused          atomic.Bool
+
+	// The server core calls Stop from its sending goroutine when a send fails,
+	// which can be while Start still reconciles.
+	mu         sync.Mutex
+	stopped    bool
+	stopPasses context.CancelFunc
 }
 
 // errPaused answers the messages that arrive after a failed write, until the connection is closed.
@@ -92,6 +98,12 @@ func (a *Adapter) Start(ctx context.Context) error {
 		return fmt.Errorf("reconcile at connect: %w", err)
 	}
 	passes, stop := context.WithCancel(ctx)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.stopped {
+		stop()
+		return nil
+	}
 	a.stopPasses = stop
 	go a.keepPassing(passes)
 	return nil
@@ -252,9 +264,12 @@ func (a *Adapter) stored(ctx context.Context, key hub.ObjectKey) {
 }
 
 func (a *Adapter) Stop(ctx context.Context) error {
+	a.mu.Lock()
+	a.stopped = true
 	if a.stopPasses != nil {
 		a.stopPasses()
 	}
+	a.mu.Unlock()
 	return a.registry.Disconnect(ctx, a.cluster(), a.client.ConnectionId)
 }
 
