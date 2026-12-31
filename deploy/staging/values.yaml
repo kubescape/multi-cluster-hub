@@ -2,4 +2,4 @@
 # The staging workflow sets the image on every push to the staging branch.
 image:
   repository: "ghcr.io/kubescape/multi-cluster-hub"
-  tag: "sha-ed3039e112ac"
+  tag: "sha-dcdb907e3dd2"
