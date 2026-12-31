@@ -42,6 +42,9 @@ end-to-end tests need a cluster.
 - A push to `staging` builds the image for `amd64` and `arm64`, pushes it to
   `ghcr.io`, attests it, and sets it in `deploy/staging/values.yaml`. Only this
   workflow pushes images.
+- `staging` and `main` take changes only through pull requests. The workflow
+  pushes its commit to `staging` with the deploy key in the secret
+  `STAGING_DEPLOY_KEY`, which may bypass that rule.
 - Merging `staging` into `main` opens a pull request that sets the same image
   in `deploy/prod/values.yaml`. The Kubescape maintainers are asked to review it.
 - A tag `v<semver>` gives the PROD image that version and publishes the chart of
