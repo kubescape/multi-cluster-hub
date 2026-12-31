@@ -41,12 +41,12 @@ type Options struct {
 // The hub is read-only: it asks a member cluster for objects and for
 // reconciliation, and never sends an object.
 type Adapter struct {
-	ingester   hub.Ingester
-	registry   hub.Registry
-	opts       Options
-	client     domain.ClientIdentifier
-	callbacks  domain.Callbacks
-	stopPasses context.CancelFunc
+	ingester        hub.Ingester
+	registry        hub.Registry
+	opts            Options
+	client          domain.ClientIdentifier
+	callbacks       domain.Callbacks
+	stopPasses      context.CancelFunc
 	closeConnection func()
 	paused          atomic.Bool
 }
